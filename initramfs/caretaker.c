@@ -13,8 +13,9 @@
  *    looks after the battery with the maker's own software
  *  - battery at 4 percent or less and not charging, or at 1 percent or less,
  *    twice in a row: switch off
- *  - after 30 minutes: back to the fastboot menu, where it was started from,
- *    unless /tmp/stay exists. "menu_after=SECONDS" on the kernel command line
+ *  - 30 minutes after somebody last said something over USB: back to the
+ *    fastboot menu, where it was started from, unless /tmp/stay exists.
+ *    tools/phone-shell.py touches /tmp/contact each time. "menu_after=SECONDS" on the kernel command line
  *    sets another time. A kernel that runs but has lost its USB port can be
  *    told nothing any more, and this gets the phone back without a hand on it.
  *  - after 30 minutes without a battery reading for 5 minutes: back to Android
@@ -39,6 +40,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/reboot.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -169,10 +171,12 @@ static void care(const char *dir, int capacity)
 	snprintf(at_work, sizeof(at_work), "%s/at-work", testing ? dir : "/tmp");
 	snprintf(charger, sizeof(charger), "%s/../charger/charge_behaviour", dir);
 	if (access(at_work, F_OK) || !access("/tmp/no-care", F_OK)) {
-		before = "";
-		return;
+		if (!*before)
+			return;
+		want = "auto";	/* once, then it is no longer ours */
+	} else {
+		want = care_choice(capacity, before);
 	}
-	want = care_choice(capacity, before);
 	if (want == before && now() - when < 240)
 		return;
 	f = open(charger, O_WRONLY | O_CLOEXEC | (testing ? O_TRUNC : 0));
@@ -183,8 +187,23 @@ static void care(const char *dir, int capacity)
 	else if (want != before)
 		say("battery at %d percent, charger: %s", capacity, want);
 	close(f);
-	before = want;
+	before = access(at_work, F_OK) || !access("/tmp/no-care", F_OK) ? "" : want;
 	when = now();
+}
+
+/* When did somebody last say something? The clock on the wall may jump, so only a change counts. */
+static long contact(void)
+{
+	static struct timespec seen;
+	static long when;
+	struct stat s;
+
+	if (!stat(testing ? "/tmp/test-contact" : "/tmp/contact", &s) &&
+	    (s.st_mtim.tv_sec != seen.tv_sec || s.st_mtim.tv_nsec != seen.tv_nsec)) {
+		seen = s.st_mtim;
+		when = now();
+	}
+	return when;
 }
 
 static void reader(int out, const char *dir, int every)
@@ -235,7 +254,7 @@ int main(int argc, char **argv)
 {
 	const char *battery = "/sys/class/power_supply/battery", *stay = "/tmp/stay";
 	int pipefd[2], hot = 0, empty = 0, every = READ_EVERY, speed = 1;
-	long start, last, limit = getenv("menu_after") ? atol(getenv("menu_after")) : 0;
+	long start, last, heard, limit = getenv("menu_after") ? atol(getenv("menu_after")) : 0;
 	pid_t reader_pid = 0;
 
 	if (argc == 4 && !strcmp(argv[1], "test")) {	/* test DIR STAYFILE: a minute per second */
@@ -307,7 +326,8 @@ int main(int argc, char **argv)
 				leave(RB_POWER_OFF, "the battery is empty");
 		}
 		t = (now() - start) * speed;
-		if (t >= limit && access(stay, F_OK))
+		heard = contact();
+		if ((now() - (heard > start ? heard : start)) * speed >= limit && access(stay, F_OK))
 			leave(TO_MENU, "time is up");
 		if (t >= TIME_LIMIT && (now() - last) * speed >= BLIND_LIMIT)
 			leave(RB_AUTOBOOT, "no battery reading");

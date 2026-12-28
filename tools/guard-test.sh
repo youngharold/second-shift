@@ -35,11 +35,20 @@ care() {
         got=$(cat "$d/charger/charge_behaviour" 2>/dev/null)
         [ "$got" = "${step#*:}" ] || { echo "WRONG: at ${step%:*} percent the charger was told '$got'"; echo x >>"$w/bad"; }
     done
-    rm "$d/b/at-work"; echo untouched >"$d/charger/charge_behaviour"; echo 90 >"$d/b/capacity"; sleep 2.2
+    rm "$d/b/at-work"; sleep 2.2; [ "$(cat "$d/charger/charge_behaviour")" = auto ] || { echo "WRONG: the charger was not given back"; echo x >>"$w/bad"; }
+    echo untouched >"$d/charger/charge_behaviour"; echo 90 >"$d/b/capacity"; sleep 2.2
     [ "$(cat "$d/charger/charge_behaviour")" = untouched ] || { echo "WRONG: care without work"; echo x >>"$w/bad"; }
     echo "right: battery care went through its steps"
 }
+# Two minutes count from the last word, not from the start
+heard() {
+    d=$w/heard; mkdir -p "$d/b"; echo 300 >"$d/b/temp"; echo 80 >"$d/b/capacity"; echo 0 >"$d/b/current_now"
+    menu_after=360 timeout 25 "$c" test "$d/b" "$d/stay" >"$d/out" & p=$!
+    for i in 1 2 3 4 5; do sleep 2; echo $i >/tmp/test-contact; done
+    kill -0 $p 2>/dev/null || { echo "WRONG: left although somebody was talking"; echo x >>"$w/bad"; }
+    wait $p; [ $? = 12 ] && echo "right: goes to the menu when it gets quiet" || { echo "WRONG: did not leave"; echo x >>"$w/bad"; }
+}
 care &
-wait
+wait; heard
 [ ! -e "$w/bad" ] && echo "all rules work"
 r=$?; rm -rf "$w"; exit $r

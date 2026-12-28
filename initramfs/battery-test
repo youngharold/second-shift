@@ -17,7 +17,7 @@ speed() { # speed auto|KHZ
 }
 measure() { # measure NAME CORES_AT_WORK SECONDS
     rm -f /tmp/done.*; [ "$2" = 0 ] || touch /tmp/busy
-    for c in $(seq 1 "$2"); do (while [ -e /tmp/busy ]; do sha256sum /tmp/data >/dev/null; echo x >>/tmp/done.$c; done) & done
+    for core in $(seq 1 "$2"); do (while [ -e /tmp/busy ]; do sha256sum /tmp/data >/dev/null; echo x >>/tmp/done.$core; done) & done
     # The gauge needs a few seconds to follow
     sleep 9; work0=$(cat /tmp/done.* 2>/dev/null | wc -l); t0=$(cut -d' ' -f1 /proc/uptime)
     end=$(($(cut -d. -f1 /proc/uptime) + $3))

@@ -71,7 +71,7 @@ def send(text):
 
 # A word that nothing else prints, so an old answer is never taken for this one
 word = f"shell-{os.getpid()}-{os.urandom(4).hex()}"
-send(f"\nstty -echo; PS1=; echo {word[:4]}''{word[4:]}\n")
+send(f"\nstty -echo; PS1=; : >/tmp/contact; echo {word[:4]}''{word[4:]}\n")
 if not read_until(word.encode(), 8)[1]:
     sys.exit(f"{ports[0]} does not answer")
 read_until(b"\x00", 0.5)

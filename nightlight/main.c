@@ -297,6 +297,9 @@ void main(void)
 	started_at = option("now=");
 	run_for = option("run=");
 
+	/* The bootloader may have left interrupts on that nobody here answers */
+	for (u32 i = 0; i <= (reg(GIC_DIST + 4) & 31); i++)
+		reg(GIC_DIST + 0x180 + i * 4) = ~0U;
 	reg(GIC_DIST) = 1;
 	reg(GIC_DIST + 0x100) = 1 << TIMER_IRQ;
 	reg(GIC_CPU + 4) = 0xff;
