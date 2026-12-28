@@ -45,7 +45,7 @@ func facts() []Fact {
 		f = append(f, Fact{"Hottest part", fmt.Sprintf("%d °C", hot)})
 	}
 	if n, ok := readInt("/sys/class/power_supply/battery/capacity"); ok {
-		t := fmt.Sprintf("%d %%", n)
+		t := level(n, "/tmp/battery-care")
 		if d, ok := readInt("/sys/class/power_supply/battery/temp"); ok {
 			t += fmt.Sprintf(", %d °C", d/10)
 		}
@@ -55,6 +55,17 @@ func facts() []Fact {
 		f = append(f, Fact{"Battery", t})
 	}
 	return f
+}
+
+// level is what the owner sees: 100 % is the limit they have set. The true
+// level stands behind it.
+func level(n int, file string) string {
+	b, _ := os.ReadFile(file)
+	limit := 0
+	if _, err := fmt.Sscanf(string(b), "%d", &limit); err != nil || limit < 60 || limit > 100 {
+		return fmt.Sprintf("%d %%", n)
+	}
+	return fmt.Sprintf("%d %% (%d %% of its cells)", max(0, min(100, (n-5)*100/(limit-5))), n)
 }
 
 // charger says in a word what caretaker lets the battery do.

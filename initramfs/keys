@@ -1,0 +1,98 @@
+#!/bin/sh
+# keys   the phone as a USB keyboard for the computer it is plugged into
+#
+#   keys on            adds a keyboard to the phone's USB functions
+#   keys press F12 ... presses these keys, one after the other
+#   keys start F12 [s] presses one key twice a second for s seconds (20), for
+#                      the moment after a computer is switched on
+#   keys off           takes the keyboard away again
+#
+# The keyboard speaks the simple "boot" language that a BIOS understands. on,
+# off and start go on by themselves, because the USB shell ends when the
+# computer lets go of the cable. What they did is in /tmp/keys.log.
+export PATH=/bin
+g=/sys/kernel/config/usb_gadget/ss; f=$g/functions/hid.0; dev=/dev/hidg0
+say() { echo "keys: $*"; }
+
+case $1 in on|off|start)
+    if [ -z "$ALONE" ]; then
+        ALONE=1 setsid "$0" "$@" </dev/null >/tmp/keys.log 2>&1 &
+        say "see /tmp/keys.log"; exit 0
+    fi ;;
+esac
+trap '' HUP
+
+# The computer sees the phone unplugged for a moment. If something goes wrong,
+# the functions the phone had before must come back, or nobody can reach it.
+again() {
+    udc=$(ls /sys/class/udc | head -1)
+    sleep 1 # so that whoever asked can still read the answer
+    echo "" >$g/UDC 2>/dev/null
+    "$@"; r=$?
+    sleep 1
+    echo "$udc" >$g/UDC || { rm -f $g/configs/c.1/hid.0; echo "$udc" >$g/UDC; r=1; }
+    return $r
+}
+
+add() {
+    [ -c $dev ] || rm -f $dev
+    mkdir -p $f || return 1
+    echo 1 >$f/protocol; echo 1 >$f/subclass; echo 8 >$f/report_length
+    # Eight keys that are held (Shift and so on), one empty byte, five lamps, six keys
+    printf '\005\001\011\006\241\001\005\007\031\340\051\347\025\000\045\001\165\001\225\010\201\002\225\001\165\010\201\003\225\005\165\001\005\010\031\001\051\005\221\002\225\001\165\003\221\003\225\006\165\010\025\000\045\145\005\007\031\000\051\145\201\000\300' >$f/report_desc
+    ln -s $f $g/configs/c.1/hid.0
+}
+
+code() { # USB numbers of the keys, in the way printf wants them
+    case $1 in
+    F[1-9]|F1[0-2]) printf '\\%03o' $((57 + ${1#F})) ;;
+    Enter) echo '\050' ;; Esc) echo '\051' ;; Tab) echo '\053' ;; Space) echo '\054' ;;
+    Del) echo '\114' ;; Home) echo '\112' ;; End) echo '\115' ;; Plus) echo '\127' ;; Minus) echo '\126' ;;
+    Right) echo '\117' ;; Left) echo '\120' ;; Down) echo '\121' ;; Up) echo '\122' ;;
+    *) return 1 ;;
+    esac
+}
+
+# A computer that is off or does not listen takes nothing, so do not wait for it
+send() { [ -c $dev ] && timeout 1 sh -c "printf '\\000\\000$1\\000\\000\\000\\000\\000' >$dev" 2>/dev/null; }
+held=""
+# A report waits in the phone until the computer fetches it. So the first one
+# only shows that there is room, and the second one that the first was taken.
+press() {
+    held=1
+    send "$1" || { let_go; return 1; }
+    usleep 60000
+    let_go
+}
+# No key may stay down
+let_go() {
+    tries=0
+    while [ -n "$held" ] && [ $tries -lt 10 ]; do send '\000' && { held=""; return 0; }; tries=$((tries + 1)); done
+    [ -z "$held" ] || { held=""; again true; return 1; }
+}
+trap 'let_go; exit 1' INT TERM
+ready() { [ -c $dev ] && [ -e $g/configs/c.1/hid.0 ] || { say "it is not on"; exit 1; }; }
+
+case $1 in
+on)
+    [ -e $g/configs/c.1/hid.0 ] && { say "already on"; exit 0; }
+    again add && [ -c $dev ] && say "on" ;;
+off)
+    [ -e $g/configs/c.1/hid.0 ] || { say "already off"; exit 0; }
+    again rm -f $g/configs/c.1/hid.0; rmdir $f; say "off" ;;
+press)
+    ready; shift
+    for k; do code "$k" >/dev/null || { say "no such key: $k"; exit 2; }; done
+    for k; do press "$(code "$k")" || { say "$k: the computer does not listen"; exit 1; }; say "$k"; usleep 120000; done ;;
+start)
+    ready
+    c=$(code "$2") || { say "no such key: $2"; exit 2; }
+    n=0; heard=0; end=$(($(cut -d. -f1 /proc/uptime) + ${3:-20}))
+    while [ "$(cut -d. -f1 /proc/uptime)" -lt $end ]; do
+        # Nobody there yet: only look, or the release would wait ten times
+        if grep -q configured /sys/class/udc/*/state; then press "$c" && heard=$((heard + 1)); n=$((n + 1)); fi
+        usleep 440000
+    done
+    say "$2 pressed $n times, $heard of them were heard"; [ $heard -gt 0 ] ;;
+*) sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

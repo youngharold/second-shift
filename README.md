@@ -33,9 +33,11 @@ Most of that was found by asking what keeps running when nothing happens. The di
 The four large cores stay off on purpose. They use the most power, and they are the part that fails on many of these phones.
 
 ## The parts
-- **Kernel:** Linux 7.4 with 77 patches, [57 of them here](docs/patches.md).
+- **Kernel:** Linux 7.4 with 79 patches, [59 of them here](docs/patches.md).
 - **[caretaker](initramfs/caretaker.c):** the first program on the phone. It looks after the battery, feeds the watchdog and starts everything else again when it ends.
 - **[wifi](initramfs/wifi.c):** a WPA2 client in one file, about 1100 lines, that uses the kernel's own encryption. It [has a test](tests/wifi-test.c) with a made-up attacker.
+- **[tilt](initramfs/tilt.c):** asks the phone's sensor hub which side is up, so that the picture turns with the phone. The hub is a small processor of its own and still runs the software Google left on it.
+- **[keys](initramfs/keys):** makes the phone a USB keyboard for the computer it is plugged into, in the simple language a BIOS understands. The first piece of a phone that starts old computers. Tried on one computer that was already running, not in a BIOS yet.
 - **[watcher](watcher/):** one Go program without other libraries. It looks at web pages, ports and certificates, waits for three failures in a row before it believes one, and can tell a broken website from a broken internet connection or name server at home. How to set it up: [docs/watcher.md](docs/watcher.md).
 
 ## Nightlight: a whole system in 21 KB

@@ -36,8 +36,10 @@
  * At work the phone never leaves its cable, and a battery that is always full
  * ages fastest. So the same child keeps it about half full: it runs the phone
  * from a full battery until that is down, lets the battery rest while the cable
- * feeds the phone, and has it charged when it gets low. This only ever makes
- * charging less. /tmp/no-care leaves the charger alone.
+ * feeds the phone, and has it charged when it gets low. To carry the phone
+ * around, "70 full" in /tmp/battery-care keeps it charged up to 70 percent
+ * instead. This only ever makes charging less. /tmp/no-care leaves the charger
+ * alone.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -234,13 +236,33 @@ static int is_empty(const struct reading *r)
 	return (r->capacity <= EMPTY && r->current_ma <= 0) || r->capacity <= 1;
 }
 
-static const char *care_choice(int capacity, const char *before)
+struct plan { int low, enough, full; };
+
+/* What the owner wants. Anything that makes no sense there means half. */
+static struct plan care_plan(void)
+{
+	struct plan p = { CARE_LOW, CARE_ENOUGH, CARE_FULL };
+	char file[200], word[8] = "";
+	int limit = 0;
+	FILE *f;
+
+	snprintf(file, sizeof(file), "%s/battery-care", room);
+	f = fopen(file, "re");
+	if (!f)
+		return p;
+	if (fscanf(f, "%d %7s", &limit, word) == 2 && limit >= 60 && limit <= 100 && !strcmp(word, "full"))
+		p = (struct plan){ limit - 5, limit, limit + 2 };
+	fclose(f);
+	return p;
+}
+
+static const char *care_choice(struct plan p, int capacity, const char *before)
 {
 	static const char charge[] = "auto", rest[] = "inhibit-charge", use[] = "force-discharge";
 
-	if (capacity > CARE_FULL || (!strcmp(before, use) && capacity > CARE_ENOUGH))
+	if (capacity > p.full || (!strcmp(before, use) && capacity > p.enough))
 		return use;
-	if (capacity < CARE_LOW || (!strcmp(before, charge) && capacity < CARE_ENOUGH))
+	if (capacity < p.low || (!strcmp(before, charge) && capacity < p.enough))
 		return charge;
 	return rest;
 }
@@ -250,6 +272,7 @@ static void care(const char *dir, int capacity)
 {
 	static const char *before = "";
 	static long when;
+	static int enough = 100;
 	const char *want;
 	char charger[200];
 	int f, ours = note("at-work") && !note("no-care");
@@ -266,7 +289,11 @@ static void care(const char *dir, int capacity)
 			return;
 		want = "auto";	/* once, then it is no longer ours */
 	} else {
-		want = care_choice(capacity, before);
+		struct plan p = care_plan();
+
+		/* Asked for more than before: fill it now, not when it gets low */
+		want = care_choice(p, capacity, p.enough > enough ? "auto" : before);
+		enough = p.enough;
 	}
 	if (want == before && now() - when < 240)
 		return;

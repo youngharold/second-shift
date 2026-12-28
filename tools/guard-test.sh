@@ -76,6 +76,21 @@ care() {
     [ "$(cat "$d/charger/charge_behaviour")" = untouched ] || { echo "WRONG: care without work"; echo x >>"$w/bad"; }
     echo "right: battery care went through its steps"
 }
+# The owner's own limit. Whatever makes no sense there means half
+limit() {
+    d=$w/limit; mkdir -p "$d/b" "$d/charger"; echo 300 >"$d/b/temp"; echo 0 >"$d/b/current_now"; echo 4000000 >"$d/b/voltage_now"
+    echo 55 >"$d/b/capacity"; touch "$d/stay" "$d/b/at-work" "$d/charger/charge_behaviour"
+    timeout 70 "$c" test "$d/b" "$d/stay" >"$d/out" & sleep 1
+    for step in 60:inhibit-charge "70 full" 66:auto 69:auto 70:inhibit-charge 66:inhibit-charge 64:auto 73:force-discharge 70:inhibit-charge \
+                "100 full" 96:auto 100:inhibit-charge "70 half" 71:force-discharge 55:inhibit-charge \
+                "500 full" 60:inhibit-charge 63:force-discharge "full" 55:inhibit-charge "59 full" 44:auto 55:inhibit-charge; do
+        case $step in *:*) ;; *) echo "$step" >"$d/b/battery-care"; continue ;; esac
+        echo "${step%:*}" >"$d/b/capacity.new"; mv "$d/b/capacity.new" "$d/b/capacity"; sleep 2.2
+        got=$(cat "$d/charger/charge_behaviour")
+        [ "$got" = "${step#*:}" ] || { echo "WRONG: limit '$(cat "$d/b/battery-care" 2>/dev/null)', at ${step%:*} percent the charger was told '$got'"; echo x >>"$w/bad"; }
+    done
+    echo "right: the owner's own limit went through its steps"
+}
 # Two minutes count from the last word, not from the start
 heard() {
     d=$w/heard; mkdir -p "$d/b"; echo 300 >"$d/b/temp"; echo 80 >"$d/b/capacity"; echo 0 >"$d/b/current_now"
@@ -90,6 +105,7 @@ stuck() {   # really empty, whatever the gauge says
     [ $r = 11 ] && echo "right: empty by voltage, gauge stuck at 100" || { echo "WRONG: empty by voltage gave $r"; echo x >>"$w/bad"; }
 }
 care &
+limit &
 stuck &
 wait; heard
 [ ! -e "$w/bad" ] && echo "all rules work"

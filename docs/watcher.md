@@ -44,7 +44,7 @@ The key and the list live in the phone's memory only. After a restart, repeat st
 - If the phone is gone, nobody at home tells you. Let another machine look at its page now and then.
 
 ## Battery
-A battery that is always full ages fastest. At work the phone runs from its battery until that is at 55 %, then lets it rest while the cable feeds the phone, and charges again below 45 %. `touch /tmp/no-care` ends this and gives the charger back.
+A battery that is always full ages fastest. At work the phone runs from its battery until that is at 55 %, then lets it rest while the cable feeds the phone, and charges again below 45 %. To carry the phone around, half is too little. The start screen has a page for that: "Stop charging at" 60 to 100 %, and "Rest at half" or "Stay charged". What is chosen there is one line in `/data/settings/battery-care`, for example `70 full`, and holds after a restart. The screen calls the limit 100 % and shows 0 % at the level where the phone switches itself off, so nobody has to do sums; the page with all details has the true number too. `touch /tmp/no-care` ends all this and gives the charger back.
 
 ## Messages
 Put one web address into a file, a Discord webhook or an [ntfy](https://ntfy.sh) topic, and give it to `start-shift.sh` as the second file. The address is a secret: anybody who has it can write there. The watcher never shows it. It sends at most 12 messages an hour, or 40 when there are new problems. Messages that do not get through are kept, the newest 100 of them.

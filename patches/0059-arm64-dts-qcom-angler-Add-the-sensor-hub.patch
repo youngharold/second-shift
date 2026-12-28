@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 12:32:42 -0600
+Subject: [PATCH] arm64: dts: qcom: angler: Add the sensor hub
+
+---
+ .../qcom/msm8994-huawei-angler-rev-101.dts    | 39 +++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+index 7d8d403c3..c1b1ea0e6 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
++++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+@@ -248,6 +248,11 @@ pm8994_l18: l18 {
+ 			regulator-always-on;
+ 		};
+ 
++		/* 1.8 V for the lines of the sensors */
++		pm8994_lvs2: lvs2 {
++			regulator-always-on;
++		};
++
+ 		pm8994_l19: l19 {
+ 			regulator-min-microvolt = <3300000>;
+ 			regulator-max-microvolt = <3300000>;
+@@ -1204,6 +1209,40 @@ &pmi8994_fg {
+ 	status = "okay";
+ };
+ 
++/*
++ * The motion sensor, the barometer and others are behind a processor of their
++ * own. Chip select has to stay low from a question to the end of its answer, so
++ * the program that talks to it drives that line itself, like the three others:
++ * GPIO 23 chip select, 39 wake up, 93 reset, 94 loader; 41 is its interrupt.
++ */
++&blsp1_spi5 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&sensor_hub_spi>, <&sensor_hub_lines>;
++	status = "okay";
++
++	sensor-hub@0 {
++		compatible = "google,nanohub";
++		reg = <0>;
++		spi-max-frequency = <10000000>;
++	};
++};
++
++&tlmm {
++	sensor_hub_spi: sensor-hub-spi-state {
++		pins = "gpio21", "gpio22", "gpio24";
++		function = "blsp_spi5";
++		drive-strength = <6>;
++		bias-disable;
++	};
++
++	sensor_hub_lines: sensor-hub-lines-state {
++		pins = "gpio23", "gpio39", "gpio41", "gpio93", "gpio94";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++};
++
+ &pmi8994_spmi_regulators {
+ 	status = "disabled";
+ };

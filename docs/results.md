@@ -1,6 +1,36 @@
 # Results
 Measured on one phone: Nexus 6P, model H1511, 64 GB ("Angler VN2"), bootloader angler-03.84.
 
+## December 28, 2026, afternoon: it knows which side is up
+The motion sensor of this phone is not connected to the main processor. It is behind a sensor hub, an STM32 with software of its own that Google called nanohub. The Linux in this repository had never spoken to it.
+
+| Test | Result |
+| --- | --- |
+| The hub's own software after eleven years | still there. It names its hardware, version 0x310, and 13 programs |
+| First answer | `right`, and a camera in front of the phone agrees |
+| The start screen in all four directions, with a pretended sensor | each picture the right way up, seen by the camera |
+| Turned while running, compared with a fresh picture | the same to the last point, on four pages and in all directions |
+| Power at work with the sensor on | 786 mW, 788 mW without it, so no difference that could be measured |
+
+- The hub works out the direction itself, from 15 readings a second, and calls only when the answer changes. The main processor asks once and then sleeps.
+- [tilt](../initramfs/tilt.c) is about 470 lines and runs outside the kernel. What it says goes to the start screen, one word a line.
+- The hub listens to one question each time it is woken. What it knows by heart it answers at once, everything else it confirms first. The driver Google published expects a confirmation every time, but the hub's own source shows both ways.
+- Nothing is ever written to the hub's memory.
+- A second pair of eyes read the code before it was installed and found nine weak spots, among them two ways in which the picture could have stopped turning after months without anybody noticing. One answer of the hub can hold several events, and the first version read only the first of them.
+
+### The phone as a keyboard
+| Test | Result |
+| --- | --- |
+| Keyboard added while the system runs | the computer sees it a moment later, and the serial connection comes back by itself |
+| Reports sent and fetched | 9 of 9 |
+| Keyboard taken away again | the phone is as before |
+
+- The first version could have cut the phone off: the shell that starts the change ends when USB goes away, and took the script with it before it could switch USB on again. It now runs on its own.
+- A report counts as sent when it is in line, not when the computer has fetched it. So a key could have stayed pressed. Now the release is repeated until the computer has taken it.
+
+### How full is full
+The owner can now say on the start screen where charging stops. The rules went through 19 more steps with made-up readings. On the phone itself only the way down has been seen so far, because its battery was fuller than any limit that was tried.
+
 ## December 28, 2026, night: it stays, and sleeps on half the power
 | Installed on the phone's own storage | Result |
 | --- | --- |

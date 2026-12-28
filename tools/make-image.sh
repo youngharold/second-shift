@@ -15,7 +15,7 @@ cp "$here/initramfs/report" "$here/initramfs/wake-core" "$here/initramfs/screen"
 mkdir -p "$r/etc"; ln -s /tmp/resolv.conf "$r/etc/resolv.conf"
 cp "$here/initramfs/setup" "$here/initramfs/usb-shell" "$here/initramfs/status-screen" "$here/initramfs/go-to-work" \
     "$here/initramfs/battery-test" "$here/initramfs/draw" "$here/initramfs/sleep-test" "$here/initramfs/cache-test" "$here/initramfs/nap" "$here/initramfs/job-wifi" "$here/initramfs/job-watch" "$here/initramfs/job-start" "$here/initramfs/keep-log" \
-    "$here/initramfs/storage" "$here/initramfs/at-home" "$here/initramfs/rest" "$r/bin/"
+    "$here/initramfs/storage" "$here/initramfs/at-home" "$here/initramfs/rest" "$here/initramfs/keys" "$r/bin/"
 # The watcher is optional: tools/build-watcher.sh makes it
 if [ -s "$here/out/watcher" ]; then
     cp "$here/out/watcher" "$r/bin/"

@@ -4,6 +4,8 @@
 # Looking after things must not depend on it: when it ends three times, each
 # within five minutes, the watcher draws its own board again.
 export PATH=/bin
+# If the last one was killed, the sensor hub still measures for nobody
+[ ! -x /bin/tilt ] || tilt -o 2>/dev/null
 until [ -e /tmp/at-work ] && [ ! -e /tmp/too-hot ]; do sleep 10; done
 [ -x /bin/start ] && [ -s /tmp/start.json ] && [ ! -e /tmp/no-start ] || exec sleep 86400
 # The driver takes the screen over from the bootloader

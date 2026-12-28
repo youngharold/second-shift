@@ -60,3 +60,5 @@ They go on top of Linux 7.4 and the 20 patches of [angler-mainline](https://gith
 | [0055](../patches/0055-drm-msm-dsi-Stop-the-error-work-before-the-link-lose.patch) | this project | drm/msm/dsi: Stop the error work before the link loses power |
 | [0056](../patches/0056-drm-panel-samsung-s6e3ha3-angler-Switching-off-alway.patch) | this project | drm/panel: samsung-s6e3ha3-angler: Switching off always succeeds |
 | [0057](../patches/0057-drm-msm-mdp5-Switch-everything-up-to-the-panel-off-b.patch) | this project | drm/msm/mdp5: Switch everything up to the panel off between two pictures |
+| [0058](../patches/0058-arm64-dts-qcom-msm8994-Add-the-SPI-side-of-BLSP1-QUP.patch) | this project | arm64: dts: qcom: msm8994: Add the SPI side of BLSP1 QUP5 |
+| [0059](../patches/0059-arm64-dts-qcom-angler-Add-the-sensor-hub.patch) | this project | arm64: dts: qcom: angler: Add the sensor hub |

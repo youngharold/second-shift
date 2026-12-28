@@ -35,17 +35,19 @@ static const uint32_t pins[OUTS] = { 23, 39, 93, 94 };
 #define ACK 0
 #define GET_VERSIONS 0x1000
 #define APP_INFO 0x1002
-#define CLEAR_GET_INTR 0x1080
 #define READ_EVENT 0x1090
 #define WRITE_EVENT 0x1091
 #define EVT_SENSOR_CONFIG 0x300
 #define EVT_RESET_REASON 0x403
 #define EVT_SENSOR(type) (0x200 + (type))
 #define WIN_ORIENTATION 28
+#define RAW 32				/* from here on we do not know the size */
 #define ON_CHANGE 0xFFFFFF01u
 
-static int spi, out, irq, verbose;
-static uint32_t seq = 0x5a5a0000;
+#define HOUR 3600000000ll
+
+static int spi, out = -1, irq, verbose;
+static uint32_t seq = 0x01000000;		/* not 5a in every question: the hub's loader listens for that */
 
 static int64_t now_us(void)
 {
@@ -186,7 +188,9 @@ static int ask(uint32_t reason, const void *data, int len, uint8_t *answer)
 			memcpy(tx + 10, data, len);
 		crc = crc32(tx, 10 + len); memcpy(tx + 10 + len, &crc, 4);
 		usleep(40); set(CS, 0); usleep(30);
-		if (move(tx, sizeof(tx)) == 0 && (n = get(&why, answer, 10)) >= 0) {
+		n = move(tx, sizeof(tx));
+		in.at = 14 + len;	/* what came before is no answer yet */
+		if (n == 0 && (n = get(&why, answer, 10)) >= 0) {
 			if (why == ACK)
 				n = get(&why, answer, 70);
 			if (n >= 0 && why != reason) {
@@ -217,9 +221,12 @@ static int lines(int chip, const uint32_t *offsets, int n, uint64_t flags, uint6
 	return ioctl(chip, GPIO_V2_GET_LINE_IOCTL, &r) < 0 ? -1 : r.fd;
 }
 
+/* The end. The hub is held in reset, or it would go on measuring for nobody. */
 static int fail(const char *what)
 {
 	fprintf(stderr, "tilt: %s: %s\n", what, strerror(errno));
+	if (out >= 0)
+		set(NRST, 0);
 	return 1;
 }
 
@@ -252,6 +259,41 @@ static int order(void)
 	uint8_t a[255];
 
 	return ask(WRITE_EVENT, &on, sizeof(on), a) >= 1 && a[0] ? 0 : -1;
+}
+
+/*
+ * One answer can hold several sensor events, one after the other: 4 bytes of
+ * kind, 8 of time, then the samples, whose number is in the first one. The last
+ * word on the direction counts. Returns 1 when the hub has started again.
+ */
+static int listen_to(const uint8_t *a, int n, int *way)
+{
+	uint32_t event, v;
+
+	for (int at = 0, len; n - at >= 4; at += len) {
+		memcpy(&event, a + at, 4); event &= 0x7fffffff;
+		if (verbose)
+			fprintf(stderr, "tilt: event %x, %d bytes left\n", event, n - at);
+		if (event == EVT_RESET_REASON)
+			return 1;
+		if (event <= EVT_SENSOR(0) || event >= EVT_SENSOR(RAW) || n - at < 20)
+			return 0;
+		switch (event - EVT_SENSOR(0)) {
+		case 1: case 6: case 7: case 8: case 9:	/* three values each */
+			len = 12 + a[at + 12] * 16;
+			break;
+		default:
+			len = 12 + a[at + 12] * 8;
+		}
+		if (!a[at + 12] || len > n - at)
+			return 0;
+		if (event != EVT_SENSOR(WIN_ORIENTATION))
+			continue;
+		memcpy(&v, a + at + len - 4, 4);
+		if (v < 4)
+			*way = v;
+	}
+	return 0;
 }
 
 static int put(const char *file, const char *text)
@@ -301,16 +343,24 @@ static int open_spi(void)
 int main(int argc, char **argv)
 {
 	static const char *way[4] = { "up", "left", "down", "right" };
-	uint32_t hz = 5000000, pin = PIN_IRQ;
+	uint32_t hz = 4800000, pin = PIN_IRQ;
 	uint8_t mode = SPI_MODE_0, a[255], bits = 8;
-	int chip, c, info = 0, last = -1, quiet = 0, n;
+	int chip, c, info = 0, off = 0, last = -1, side = -1, quiet = 0, bad = 0, many = 0, n;
+	int64_t ordered, minute = 0;
 
-	while ((c = getopt(argc, argv, "iv")) != -1) {
+	while ((c = getopt(argc, argv, "iov")) != -1) {
 		if (c == 'i') info = 1;
+		else if (c == 'o') off = 1;
 		else if (c == 'v') verbose = 1;
 		else return 2;
 	}
 	setvbuf(stdout, NULL, _IOLBF, 0);
+	if (off) {	/* somebody else may have it: then the lines are taken */
+		if ((chip = find_chip()) < 0 ||
+		    (out = lines(chip, pins, OUTS, GPIO_V2_LINE_FLAG_OUTPUT, 1 << CS | 1 << WAKE)) < 0)
+			return fail("GPIO");
+		return 0;
+	}
 	if ((spi = open_spi()) < 0)
 		return fail("no SPI device");
 	if (ioctl(spi, SPI_IOC_WR_MODE, &mode) < 0 || ioctl(spi, SPI_IOC_WR_BITS_PER_WORD, &bits) < 0 ||
@@ -349,43 +399,49 @@ int main(int argc, char **argv)
 		errno = EPROTO;
 		return fail("the hub does not take the order");
 	}
+	ordered = now_us();
 	for (;;) {
 		struct pollfd p = { .fd = irq, .events = POLLIN };
 		struct gpio_v2_line_event e[16];
-		uint32_t clear[8] = { 6 };
 		int news = 0, again = 0;
 
 		/* Everything it has to say, then let it sleep */
-		if (irq_low()) {
-			ask(CLEAR_GET_INTR, clear, sizeof(clear), a);
-			for (int i = 0; i < 50; i++) {
-				uint64_t t = now_us() * 1000;
-				uint32_t event = 0, v;
+		while (irq_low()) {
+			uint64_t t = now_us() * 1000;
 
-				n = ask(READ_EVENT, &t, sizeof(t), a);
-				if (n < 4)
-					break;
-				news++;
-				memcpy(&event, a, 4); event &= 0x7fffffff;
-				if (verbose)
-					fprintf(stderr, "tilt: event %x, %d bytes\n", event, n);
-				/* It has started again and forgot our order. The
-				 * first one of these is from our own reset, and
-				 * an order too many does no harm. */
-				if (event == EVT_RESET_REASON)
-					again = 1;
-				if (event != EVT_SENSOR(WIN_ORIENTATION) || n < 20 || !a[12])
+			n = ask(READ_EVENT, &t, sizeof(t), a);
+			if (n < 0) {
+				if (++bad < 3)
 					continue;
-				memcpy(&v, a + 12 + (a[12] - 1) * 8 + 4, 4);
-				if (v > 3 || (int)v == last)
-					continue;
-				last = v;
-				printf("%s\n", way[v]);
+				errno = EIO;
+				return fail("the hub calls, but does not answer");
 			}
-			if (again && order()) {
+			bad = 0;
+			if (n < 4)
+				break;
+			news++;
+			/* A hub that talks without end must not keep the phone busy */
+			if (now_us() - minute > 60000000) {
+				minute = now_us();
+				many = 0;
+			}
+			if (++many > 300) {
+				errno = EIO;
+				return fail("the hub does not stop talking");
+			}
+			again |= listen_to(a, n, &side);
+			if (side != last)
+				printf("%s\n", way[last = side]);
+		}
+		/* A hub that has started again has forgotten our order: the first
+		 * such notice is from our own reset, and an order too many does no
+		 * harm. Once an hour it also shows whether the hub is still there. */
+		if (again || now_us() - ordered > HOUR) {
+			if (order()) {
 				errno = EPROTO;
 				return fail("the hub does not take the order");
 			}
+			ordered = now_us();
 		}
 		usleep(news ? 2000 : 100000);
 		if (!irq_low()) {
