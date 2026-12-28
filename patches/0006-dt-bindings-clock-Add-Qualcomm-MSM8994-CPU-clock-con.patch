@@ -1,8 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: davigamer987 <davimarchesiprimo@gmail.com>
 Date: Fri, 13 Nov 2026 07:06:23 +0100
-Subject: [PATCH 06/25] dt-bindings: clock: Add Qualcomm MSM8994 CPU clock
- controller
+Subject: [PATCH] dt-bindings: clock: Add Qualcomm MSM8994 CPU clock controller
 
 The two CPU clusters of MSM8994 each run from a pair of PLLs through a
 pair of muxes. The muxes of the Cortex-A53 cluster share the APCS

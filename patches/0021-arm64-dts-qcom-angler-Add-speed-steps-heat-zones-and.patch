@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: youngharold <youngharold@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:47:25 -0600
-Subject: [PATCH 21/25] arm64: dts: qcom: angler: Add speed steps, heat zones
- and the battery
+Subject: [PATCH] arm64: dts: qcom: angler: Add speed steps, heat zones and the
+ battery
 
 Let the kernel choose the speed of the four small cores. Take the speeds and
 the highest voltage for each from the original kernel. Slow the cores down

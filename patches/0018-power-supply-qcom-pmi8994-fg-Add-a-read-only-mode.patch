@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: youngharold <youngharold@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:47:03 -0600
-Subject: [PATCH 18/25] power: supply: qcom-pmi8994-fg: Add a read-only mode
+Subject: [PATCH] power: supply: qcom-pmi8994-fg: Add a read-only mode
 
 The driver changes two settings of the gauge even when the device tree
 gives none. Add a property for boards that only want to watch the battery.

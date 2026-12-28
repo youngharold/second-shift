@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: sonic011gamer <efimgirjeu@gmail.com>
 Date: Thu, 10 Sep 2026 19:57:13 +0300
-Subject: [PATCH 11/25] power/supply: Add pmi8994 fuelgague
+Subject: [PATCH] power/supply: Add pmi8994 fuelgague
 
 ---
  .../power/supply/qcom,pmi8994-fg.yaml         |  96 ++

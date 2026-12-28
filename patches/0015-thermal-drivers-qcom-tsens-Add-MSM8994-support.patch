@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: davigamer987 <davimarchesiprimo@gmail.com>
 Date: Fri, 13 Nov 2026 07:04:00 +0100
-Subject: [PATCH 15/25] thermal/drivers/qcom/tsens: Add MSM8994 support
+Subject: [PATCH] thermal/drivers/qcom/tsens: Add MSM8994 support
 
 MSM8994 has a TSENS v1.2 block laid out like the MSM8956 one, but with
 sixteen sensors. The v1 register map has room for sixteen in each

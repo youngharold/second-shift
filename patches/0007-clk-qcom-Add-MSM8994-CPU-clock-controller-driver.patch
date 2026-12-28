@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: davigamer987 <davimarchesiprimo@gmail.com>
 Date: Fri, 13 Nov 2026 07:06:24 +0100
-Subject: [PATCH 07/25] clk: qcom: Add MSM8994 CPU clock controller driver
+Subject: [PATCH] clk: qcom: Add MSM8994 CPU clock controller driver
 
 Each MSM8994 cluster runs from one of two variable rate PLLs (VCO
 1209.6 - 1996.8 MHz) through a pair of muxes, with a post-divider of

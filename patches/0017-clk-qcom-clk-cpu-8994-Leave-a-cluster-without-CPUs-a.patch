@@ -1,8 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: youngharold <youngharold@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:47:03 -0600
-Subject: [PATCH 17/25] clk: qcom: clk-cpu-8994: Leave a cluster without CPUs
- alone
+Subject: [PATCH] clk: qcom: clk-cpu-8994: Leave a cluster without CPUs alone
 
 When a board marks the CPUs of a cluster as unusable, nothing has powered
 that cluster. Do not touch its registers.

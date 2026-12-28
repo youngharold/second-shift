@@ -1,8 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: youngharold <youngharold@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 01:46:17 -0600
-Subject: [PATCH 25/25] soc: qcom: Bring the Nexus 6P back from a start that
- failed
+Subject: [PATCH] soc: qcom: Bring the Nexus 6P back from a start that failed
 
 ---
  drivers/soc/qcom/Kconfig             | 10 ++++

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: youngharold <youngharold@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:02:58 -0600
-Subject: [PATCH 04/25] arm64: dts: qcom: angler: Use the four small cores
+Subject: [PATCH] arm64: dts: qcom: angler: Use the four small cores
 
 Describe the power registers of cores 1 to 3 and start them with the MSM8994
 method. Leave the Cortex-A57 cluster off.
