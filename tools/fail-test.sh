@@ -29,8 +29,11 @@ PY
 }
 case "${3:-all}" in *food*|all)
     menu "$1" && { "$here/phone-boot.sh" "$1" "$2" >/dev/null; sleep 3; }
+    "$here/phone-shell.py" --wait 10 "touch /tmp/stay /tmp/no-food2" >/dev/null
+    back "no food for the chip's watchdog, 30 s" "$1" 60
+    menu "$1" && { "$here/phone-boot.sh" "$1" "$2" >/dev/null; sleep 3; }
     "$here/phone-shell.py" --wait 10 "touch /tmp/stay /tmp/no-food0" >/dev/null
-    back "hangs quietly after the start" "$1" 60 ;;
+    back "no food for the watchdog in the kernel, 90 s" "$1" 120 ;;
 esac
 case "${3:-all}" in *hang*|all)
     broken "hangs quietly in the start" "$1" "$2" "rdinit=/init" "rdinit=/bin/status-screen angler_safe_start.seconds=12"
