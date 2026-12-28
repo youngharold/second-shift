@@ -11,7 +11,11 @@
  *
  * Rules, all of them checked here and nowhere else:
  *  - battery at 48 degrees or more, twice in a row: back to Android, which
- *    looks after the battery with the maker's own software
+ *    looks after the battery with the maker's own software. At home, that is
+ *    when this system was started from the phone's own storage (see at-home),
+ *    there is no Android to go back to: the work stops, radio, screen and
+ *    charger go off, and at 42 degrees the phone starts again. At 55 degrees
+ *    it switches off
  *  - battery at 4 percent or less and not charging, or at 1 percent or less,
  *    twice in a row: switch off
  *  - 30 minutes after somebody last said something over USB: back to the
@@ -19,7 +23,9 @@
  *    tools/phone-shell.py touches /tmp/contact each time. "menu_after=SECONDS" on the kernel command line
  *    sets another time. A kernel that runs but has lost its USB port can be
  *    told nothing any more, and this gets the phone back without a hand on it.
- *  - after 30 minutes without a battery reading for 5 minutes: back to Android
+ *    At home it starts again instead, and at-home counts how often
+ *  - after 30 minutes without a battery reading for 5 minutes: back to Android,
+ *    or at home start again
  *
  * The battery is read by a child process, because a hanging driver would hang
  * the reader with it. No answer counts as no reading.
@@ -50,6 +56,8 @@
 #include <linux/watchdog.h>
 
 #define HOT		480	/* tenths of a degree */
+#define COOL		420
+#define FAR_TOO_HOT	550
 #define EMPTY		4	/* percent */
 #define TIME_LIMIT	1800
 #define BLIND_LIMIT	300
@@ -62,6 +70,15 @@
 struct reading { int temp, capacity, current_ma; };
 
 static int testing;
+static const char *room = "/tmp";	/* where the notes are */
+
+static int note(const char *name)
+{
+	char p[200];
+
+	snprintf(p, sizeof(p), "%s/%s", room, name);
+	return !access(p, F_OK);
+}
 
 static long now(void)
 {
@@ -102,17 +119,12 @@ static void feed(void)
 	}
 }
 
-static void leave(int how, const char *why)
+/* The watcher gets some seconds to send a last message */
+static void goodbye(const char *why, const char *what)
 {
-	const char *what = how == RB_POWER_OFF ? "switching off" :
-			   how == TO_MENU ? "to the menu" : "back to Android";
 	char s[120];
 	int f, n;
 
-	say("%s, %s", why, what);
-	if (testing)
-		exit(how == RB_POWER_OFF ? 11 : how == TO_MENU ? 12 : 10);
-	/* The watcher gets some seconds to send a last message */
 	f = open("/tmp/watch/leaving", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (f >= 0) {
 		n = snprintf(s, sizeof(s), "%s, %s", why, what);
@@ -123,6 +135,19 @@ static void leave(int how, const char *why)
 			sleep(1);
 		}
 	}
+}
+
+static void leave(int how, const char *why)
+{
+	const char *what = how == RB_POWER_OFF ? "switching off" :
+			   how == TO_MENU ? "to the menu" :
+			   note("at-home") ? "starting again" : "back to Android";
+
+	say("%s, %s", why, what);
+	if (testing)
+		exit(how == RB_POWER_OFF ? 11 : how == TO_MENU ? 12 : 10);
+	goodbye(why, what);
+	sync();
 	usleep(200000);
 	if (how == TO_MENU)
 		syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
@@ -183,16 +208,17 @@ static void care(const char *dir, int capacity)
 	static const char *before = "";
 	static long when;
 	const char *want;
-	char at_work[200], charger[200];
-	int f;
-
-	snprintf(at_work, sizeof(at_work), "%s/at-work", testing ? dir : "/tmp");
+	char charger[200];
+	int f, ours = note("at-work") && !note("no-care");
 	/* "battery" is a link into the device tree there, so ".." is not next door */
 	if (testing)
 		snprintf(charger, sizeof(charger), "%s/../charger/charge_behaviour", dir);
 	else
 		strcpy(charger, "/sys/class/power_supply/charger/charge_behaviour");
-	if (access(at_work, F_OK) || !access("/tmp/no-care", F_OK)) {
+	if (note("too-hot")) {
+		want = "inhibit-charge";
+		ours = 1;
+	} else if (!ours) {
 		if (!*before)
 			return;
 		want = "auto";	/* once, then it is no longer ours */
@@ -214,7 +240,7 @@ static void care(const char *dir, int capacity)
 	else if (want != before)
 		say("battery at %d percent, charger: %s", capacity, want);
 	close(f);
-	before = access(at_work, F_OK) || !access("/tmp/no-care", F_OK) ? "" : want;
+	before = ours ? want : "";
 	when = now();
 }
 
@@ -255,15 +281,15 @@ static void reader(int out, const char *dir, int every)
 
 static struct service {
 	const char *path;
-	int forever;
+	int forever, job;
 	pid_t pid;
 	long again;
 } services[] = {
-	{ "/bin/setup", 0, 0, 0 },
-	{ "/bin/usb-shell", 1, 0, 0 },
-	{ "/bin/status-screen", 1, 0, 0 },
-	{ "/bin/job-wifi", 1, 0, 0 },		/* these two wait for go-to-work */
-	{ "/bin/job-watch", 1, 0, 0 },
+	{ "/bin/setup", 0, 0, 0, 0 },
+	{ "/bin/usb-shell", 1, 0, 0, 0 },
+	{ "/bin/status-screen", 1, 0, 0, 0 },
+	{ "/bin/job-wifi", 1, 1, 0, 0 },	/* these two wait for go-to-work */
+	{ "/bin/job-watch", 1, 1, 0, 0 },
 };
 #define N_SERVICES (int)(sizeof(services) / sizeof(services[0]))
 
@@ -279,16 +305,39 @@ static pid_t launch(const char *path)
 	return p;
 }
 
+/* Too hot, and there is nobody else to hand over to */
+static void rest(void)
+{
+	char p[200];
+	int f;
+
+	say("the battery is hot, resting until it has cooled down");
+	snprintf(p, sizeof(p), "%s/too-hot", room);
+	f = open(p, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+	if (f >= 0)
+		close(f);
+	if (testing)
+		return;
+	goodbye("the battery is hot", "resting until it has cooled down");
+	/* The jobs end, start again and wait for this note, which does not come back */
+	unlink("/tmp/at-work");
+	for (int i = 0; i < N_SERVICES; i++)
+		if (services[i].job && services[i].pid > 0)
+			kill(-services[i].pid, SIGKILL);
+	launch("/bin/rest");
+}
+
 int main(int argc, char **argv)
 {
 	const char *battery = "/sys/class/power_supply/battery", *stay = "/tmp/stay";
-	int pipefd[2], hot = 0, empty = 0, every = READ_EVERY, speed = 1;
+	int pipefd[2], hot = 0, far_too_hot = 0, cool = 0, resting = 0, empty = 0;
+	int every = READ_EVERY, speed = 1;
 	long start, last, heard, limit = getenv("menu_after") ? atol(getenv("menu_after")) : 0;
 	pid_t reader_pid = 0;
 
 	if (argc == 4 && !strcmp(argv[1], "test")) {	/* test DIR STAYFILE: a minute per second */
 		testing = 1;
-		battery = argv[2];
+		battery = room = argv[2];
 		stay = argv[3];
 		every = 1;
 		speed = 60;
@@ -349,15 +398,25 @@ int main(int argc, char **argv)
 			last = now();
 			hot = r.temp >= HOT ? hot + 1 : 0;
 			empty = (r.capacity <= EMPTY && r.current_ma <= 0) || r.capacity <= 1 ? empty + 1 : 0;
-			if (hot == 2)
+			far_too_hot = r.temp >= FAR_TOO_HOT ? far_too_hot + 1 : 0;
+			cool = r.temp <= COOL ? cool + 1 : 0;
+			if (hot == 2 && !note("at-home"))
 				leave(RB_AUTOBOOT, "the battery is hot");
+			if (far_too_hot == 2)
+				leave(RB_POWER_OFF, "the battery is far too hot");
+			if (hot == 2 && !resting) {
+				rest();
+				resting = 1;
+			}
+			if (resting && cool >= 2)
+				leave(RB_AUTOBOOT, "the battery has cooled down");
 			if (empty == 2)
 				leave(RB_POWER_OFF, "the battery is empty");
 		}
 		t = (now() - start) * speed;
 		heard = contact();
 		if ((now() - (heard > start ? heard : start)) * speed >= limit && access(stay, F_OK))
-			leave(TO_MENU, "time is up");
+			leave(note("at-home") ? RB_AUTOBOOT : TO_MENU, "time is up");
 		if (t >= TIME_LIMIT && (now() - last) * speed >= BLIND_LIMIT)
 			leave(RB_AUTOBOOT, "no battery reading");
 		while ((gone = waitpid(-1, NULL, WNOHANG)) > 0) {

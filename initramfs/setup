@@ -46,3 +46,6 @@ if usb; then say "USB shell ready"; else say "no USB controller found"; fi
 for n in 1 2 3; do
     wake-core $n >/dev/null 2>&1 || { say "core $n did not start"; break; }
 done
+
+# Started from the phone's own storage: go to work without being told.
+at-home &

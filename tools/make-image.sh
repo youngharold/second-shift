@@ -14,7 +14,8 @@ cp "$here/initramfs/report" "$here/initramfs/wake-core" "$here/initramfs/screen"
     "$here/initramfs/wifi-start" "$here/initramfs/wifi-hook" "$r/bin/"
 mkdir -p "$r/etc"; ln -s /tmp/resolv.conf "$r/etc/resolv.conf"
 cp "$here/initramfs/setup" "$here/initramfs/usb-shell" "$here/initramfs/status-screen" "$here/initramfs/go-to-work" \
-    "$here/initramfs/battery-test" "$here/initramfs/draw" "$here/initramfs/sleep-test" "$here/initramfs/cache-test" "$here/initramfs/nap" "$here/initramfs/job-wifi" "$here/initramfs/job-watch" "$here/initramfs/keep-log" "$r/bin/"
+    "$here/initramfs/battery-test" "$here/initramfs/draw" "$here/initramfs/sleep-test" "$here/initramfs/cache-test" "$here/initramfs/nap" "$here/initramfs/job-wifi" "$here/initramfs/job-watch" "$here/initramfs/keep-log" \
+    "$here/initramfs/storage" "$here/initramfs/at-home" "$here/initramfs/rest" "$r/bin/"
 # The watcher is optional: tools/build-watcher.sh makes it
 if [ -s "$here/out/watcher" ]; then
     cp "$here/out/watcher" "$r/bin/"
@@ -51,6 +52,8 @@ cmd="$cmd brcmfmac.ps_timeout=400"
 cmd="$cmd pcie_aspm.policy=powersave"
 # A core that hangs while the phone falls asleep or wakes up: the watchdog must see it
 cmd="$cmd qcom_wdt.run_in_suspend=1"
+# A mistake in the kernel leaves it half alive. Better start again at once
+cmd="$cmd oops=panic"
 mkbootimg --header_version 0 --pagesize 4096 --base 0 --kernel_offset 0x8000 \
     --ramdisk_offset 0x02000000 --tags_offset 0x01e00000 \
     --kernel "$w/kernel" --ramdisk "$w/ramdisk" --cmdline "$cmd" --output "$out"

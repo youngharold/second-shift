@@ -54,3 +54,4 @@ They go on top of Linux 7.4 and the 20 patches of [angler-mainline](https://gith
 | [0049](../patches/0049-drm-msm-mdss-Give-up-the-performance-level-during-sy.patch) | this project | drm/msm: mdss: Give up the performance level during system sleep |
 | [0050](../patches/0050-arm64-dts-qcom-angler-Let-VDD_CX-follow-what-is-need.patch) | this project | arm64: dts: qcom: angler: Let VDD_CX follow what is needed |
 | [0051](../patches/0051-watchdog-qcom-Let-it-run-on-during-suspend-if-asked-.patch) | this project | watchdog: qcom: Let it run on during suspend if asked to |
+| [0052](../patches/0052-soc-qcom-Add-a-module-that-hangs-on-purpose-while-fa.patch) | this project | soc: qcom: Add a module that hangs on purpose while falling asleep |

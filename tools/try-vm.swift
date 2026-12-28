@@ -19,6 +19,10 @@ c.bootLoader = boot
 c.cpuCount = 4
 c.memorySize = 1 << 30
 c.serialPorts = [console]
+// DISK=file adds a disk
+if let d = ProcessInfo.processInfo.environment["DISK"], let f = try? VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: d), readOnly: false) {
+    c.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: f)]
+}
 do { try c.validate() } catch { print("not valid: \(error)"); exit(1) }
 let vm = VZVirtualMachine(configuration: c)
 vm.start { r in if case .failure(let e) = r { print("did not start: \(e)"); exit(1) } }

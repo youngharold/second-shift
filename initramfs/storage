@@ -1,0 +1,28 @@
+#!/bin/sh
+# storage   open this system's own area of the phone's storage, at /data
+#
+# Only a file system that tools/install.sh has made is opened: it is in the area
+# that Android used for its data, and its name is "second-shift". Every other
+# area is locked first, so that nothing here can write to the phone's start
+# code, its radio settings or anything else that cannot be replaced.
+export PATH=/bin
+grep -q ' /data ' /proc/mounts && exit 0
+i=0; mine=""
+while [ -z "$mine" ]; do
+    [ $i -ge 10 ] && { echo "storage: no area named userdata"; exit 1; }
+    [ $i -gt 0 ] && sleep 1
+    i=$((i + 1))
+    mine=$(grep -lx "PARTNAME=userdata" /sys/class/block/*/uevent 2>/dev/null | head -1)
+done
+mine=${mine%/uevent}; mine=${mine##*/}
+for u in $(grep -l "^PARTNAME=" /sys/class/block/*/uevent); do
+    d=${u%/uevent}; d=${d##*/}
+    [ "$d" = "$mine" ] || blockdev --setro "/dev/$d" || { echo "storage: cannot lock $d"; exit 1; }
+done
+field() { dd if="/dev/$mine" bs=1 skip="$1" count="$2" 2>/dev/null; }
+[ "$(field 1080 2 | hexdump -v -e '1/1 "%02x"')" = 53ef ] && [ "$(field 1144 16 | tr -d '\000')" = second-shift ] ||
+    { echo "storage: this area is not ours, left alone"; exit 1; }
+mkdir -p /data
+mount -t ext4 -o noatime,nodev,nosuid,noexec,errors=remount-ro "/dev/$mine" /data || { echo "storage: cannot open $mine"; exit 1; }
+# A broken file system opens too, but then it takes no writing
+echo ok >/data/try.new && mv /data/try.new /data/try || { echo "storage: $mine cannot be written"; umount /data; exit 1; }

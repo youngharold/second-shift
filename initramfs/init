@@ -1,7 +1,8 @@
 #!/bin/busybox sh
-# The first script of the test system. It runs from memory only and mounts
-# nothing on the phone's own storage. All the work is done by what follows:
-# caretaker starts and watches setup, usb-shell and status-screen.
+# The first script. The system runs from memory. Only at-home opens the phone's
+# storage, and only when tools/install.sh has put the system there. All the work
+# is done by what follows: caretaker starts and watches setup, usb-shell,
+# status-screen and the two jobs.
 /bin/busybox --install -s /bin
 export PATH=/bin
 mount -t proc proc /proc
@@ -10,6 +11,6 @@ mount -t devtmpfs devtmpfs /dev 2>/dev/null
 mount -t tmpfs tmpfs /tmp
 # After a crash or a hang the phone goes to its fastboot menu, not to Android,
 # so the log in memory survives. This is the note its start code looks for. A
-# normal restart ("reboot -f") clears it and starts Android.
+# normal restart ("reboot -f") replaces it, and so does at-home.
 devmem 0xfe87f65c 32 0x77665500 2>/dev/null
 exec /bin/caretaker

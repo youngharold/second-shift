@@ -9,17 +9,20 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
 // Watcher is the part that goes out and looks.
 type Watcher struct {
 	*Board
-	conf  *Config
-	tell  *Teller
-	dir   string // for the small files shared with the rest of the phone, may be empty
-	slots chan struct{}
-	began time.Time // the rounds are counted from here
+	conf   *Config
+	tell   *Teller
+	dir    string // for the small files shared with the rest of the phone, may be empty
+	slots  chan struct{}
+	keep   string // file with the notes for the next run, empty for none
+	saving sync.Mutex
+	began  time.Time // the rounds are counted from here
 }
 
 // Every packet keeps the radio awake for two more seconds. Looks that are spread
@@ -208,6 +211,7 @@ func (w *Watcher) goodbye(ctx context.Context) {
 		c, stop := context.WithTimeout(ctx, 10*time.Second)
 		w.tell.send(c, []Event{{At: time.Now(), Bad: true, Text: "I am leaving my post: " + strings.TrimSpace(string(why))}})
 		stop()
+		w.save()
 		w.touch("said-goodbye")
 		return
 	}
@@ -248,6 +252,10 @@ func (w *Watcher) start(ctx context.Context, clock bool) {
 			time.Sleep(10 * time.Second)
 		}
 		go w.keepClock(ctx, w.conf.NTP)
+	}
+	if w.keep != "" {
+		w.recallFrom(w.keep)
+		go w.keepNotes()
 	}
 	w.setStage("")
 	w.began = time.Now()

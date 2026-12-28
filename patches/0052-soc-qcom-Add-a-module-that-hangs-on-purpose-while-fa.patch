@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 09:37:52 -0600
+Subject: [PATCH] soc: qcom: Add a module that hangs on purpose while falling
+ asleep
+
+A watchdog that has never been seen to bite is only a hope. This module hangs
+the phone in three different ways while it falls asleep, to test that it comes
+back without a hand on its buttons.
+---
+ drivers/soc/qcom/Kconfig     |  7 +++
+ drivers/soc/qcom/Makefile    |  1 +
+ drivers/soc/qcom/hang-test.c | 94 ++++++++++++++++++++++++++++++++++++
+ 3 files changed, 102 insertions(+)
+ create mode 100644 drivers/soc/qcom/hang-test.c
+
+diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
+index 53a4066c4..961f06a3b 100644
+--- a/drivers/soc/qcom/Kconfig
++++ b/drivers/soc/qcom/Kconfig
+@@ -347,6 +347,13 @@ config QCOM_POWER_LOG
+ 	  Reads the battery gauge from inside the kernel, also when all programs
+ 	  are frozen, and writes the result to the log. For measuring only.
+ 
++config QCOM_HANG_TEST
++	tristate "Hang on purpose while the system falls asleep"
++	depends on ARCH_QCOM && PM_SLEEP && m
++	help
++	  Tests whether the watchdogs restart a phone that hangs on its way to
++	  sleep. Loading the module and suspending will hang the system.
++
+ config QCOM_RPM_VOTE
+ 	tristate "Change clock requests to the RPM by hand"
+ 	depends on INTERCONNECT_QCOM_SMD_RPM && DEBUG_FS
+diff --git a/drivers/soc/qcom/Makefile b/drivers/soc/qcom/Makefile
+index 85031bf12..f5693469d 100644
+--- a/drivers/soc/qcom/Makefile
++++ b/drivers/soc/qcom/Makefile
+@@ -44,4 +44,5 @@ obj-$(CONFIG_QCOM_PBS) +=	qcom-pbs.o
+ obj-$(CONFIG_QCOM_UBWC_CONFIG) += ubwc_config.o
+ obj-$(CONFIG_QCOM_RPM_VOTE)	+= rpm-vote.o
+ obj-$(CONFIG_QCOM_POWER_LOG)	+= power-log.o
++obj-$(CONFIG_QCOM_HANG_TEST)	+= hang-test.o
+ obj-$(CONFIG_QCOM_ANGLER_SAFE_START) += angler-safe-start.o
+diff --git a/drivers/soc/qcom/hang-test.c b/drivers/soc/qcom/hang-test.c
+new file mode 100644
+index 000000000..36c00d323
+--- /dev/null
++++ b/drivers/soc/qcom/hang-test.c
+@@ -0,0 +1,94 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Hang on purpose while the system falls asleep, to test the watchdogs
++ *
++ *   insmod hang-test.ko mode=1; echo freeze >/sys/power/state
++ *
++ * mode 1: a core spins with its interrupts off
++ * mode 2: a core reads a register of the display, which has no clock by then,
++ *         and waits for an answer that never comes
++ * mode 3: a driver waits quietly for something that never happens
++ *
++ * The phone must restart by itself each time. For testing only.
++ */
++#include <linux/completion.h>
++#include <linux/io.h>
++#include <linux/irqflags.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/pm.h>
++
++#define MDP_VERSION		0xfd900100
++
++static unsigned int mode = 1;
++module_param(mode, uint, 0444);
++
++static void __iomem *mdp;
++static struct platform_device *pdev;
++
++/* While the other drivers are still falling asleep */
++static int hang_suspend(struct device *dev)
++{
++	DECLARE_COMPLETION_ONSTACK(never);
++
++	if (mode == 3) {
++		pr_emerg("hang-test: waiting for ever\n");
++		wait_for_completion(&never);
++	}
++	return 0;
++}
++
++/* The last thing before the cores go to sleep */
++static int hang_suspend_noirq(struct device *dev)
++{
++	pr_emerg("hang-test: mode %u\n", mode);
++	if (mode == 2)
++		pr_emerg("hang-test: it did answer: %#x\n", readl(mdp));
++	if (mode == 1 || mode == 2) {
++		local_irq_disable();
++		for (;;)
++			cpu_relax();
++	}
++	return 0;
++}
++
++static const struct dev_pm_ops hang_pm = {
++	.suspend = hang_suspend,
++	.suspend_noirq = hang_suspend_noirq,
++};
++
++static struct platform_driver hang_driver = {
++	.driver = { .name = "hang-test", .pm = &hang_pm },
++};
++
++static int __init hang_init(void)
++{
++	int ret;
++
++	mdp = ioremap(MDP_VERSION, 4);
++	if (!mdp)
++		return -ENOMEM;
++	ret = platform_driver_register(&hang_driver);
++	if (ret)
++		goto unmap;
++	pdev = platform_device_register_simple("hang-test", -1, NULL, 0);
++	if (!IS_ERR(pdev))
++		return 0;
++	ret = PTR_ERR(pdev);
++	platform_driver_unregister(&hang_driver);
++unmap:
++	iounmap(mdp);
++	return ret;
++}
++module_init(hang_init);
++
++static void __exit hang_exit(void)
++{
++	platform_device_unregister(pdev);
++	platform_driver_unregister(&hang_driver);
++	iounmap(mdp);
++}
++module_exit(hang_exit);
++
++MODULE_DESCRIPTION("Hang while falling asleep, to test the watchdogs");
++MODULE_LICENSE("GPL");

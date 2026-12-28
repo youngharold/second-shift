@@ -2,7 +2,7 @@
 
 // watcher looks after websites and machines from a place outside of them.
 //
-//	watcher -config FILE [-screen /dev/tty1] [-notify FILE] [-set-clock] [-dir FOLDER]
+//	watcher -config FILE [-screen /dev/tty1] [-notify FILE] [-set-clock] [-dir FOLDER] [-keep FILE]
 //	watcher -config FILE -once      look at everything once and print it
 //
 // It takes no orders over the network. Its page is read only and answers
@@ -84,6 +84,7 @@ func main() {
 	notify := flag.String("notify", "", "file with the web address for messages")
 	clock := flag.Bool("set-clock", false, "set the system clock from time servers")
 	dir := flag.String("dir", "", "folder for the small notes that the rest of the phone reads")
+	keep := flag.String("keep", "", "file for what it should still know after a restart")
 	once := flag.Bool("once", false, "look at everything once and print it")
 	flag.Parse()
 	conf, err := readConfig(*file)
@@ -112,7 +113,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	w := &Watcher{Board: b, conf: conf, tell: tell, dir: *dir, slots: make(chan struct{}, 4)}
+	w := &Watcher{Board: b, conf: conf, tell: tell, dir: *dir, keep: *keep, slots: make(chan struct{}, 4)}
 	// People can see the board from the first moment on
 	if *screen != "" {
 		go b.showOn(*screen)

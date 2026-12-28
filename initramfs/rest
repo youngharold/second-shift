@@ -1,0 +1,6 @@
+#!/bin/sh
+# rest   the battery is hot: radio and screen off. caretaker has stopped the work.
+export PATH=/bin
+touch /tmp/quiet
+ip link set wlan0 down 2>/dev/null
+echo 1 >/sys/class/graphics/fb0/blank 2>/dev/null
