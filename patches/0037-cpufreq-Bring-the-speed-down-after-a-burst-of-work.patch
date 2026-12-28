@@ -1,0 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 03:18:48 -0600
+Subject: [PATCH] cpufreq: Bring the speed down after a burst of work
+
+When all cores go idle after a burst, the schedutil governor does not run
+again. The last speed stays set and with it the supply voltage, and here also
+the speed of the memory. Wake the cores once a little later, which is enough
+for the governor to notice.
+---
+ drivers/cpufreq/Kconfig          | 11 ++++
+ drivers/cpufreq/Makefile         |  1 +
+ drivers/cpufreq/cpufreq_settle.c | 91 ++++++++++++++++++++++++++++++++
+ 3 files changed, 103 insertions(+)
+ create mode 100644 drivers/cpufreq/cpufreq_settle.c
+
+diff --git a/drivers/cpufreq/Kconfig b/drivers/cpufreq/Kconfig
+index edc129909..f4de4e2af 100644
+--- a/drivers/cpufreq/Kconfig
++++ b/drivers/cpufreq/Kconfig
+@@ -161,6 +161,17 @@ config CPU_FREQ_GOV_ONDEMAND
+ 
+ 	  If in doubt, say N.
+ 
++config CPU_FREQ_SETTLE
++	bool "Bring the speed down after a burst of work"
++	depends on CPU_FREQ_GOV_SCHEDUTIL
++	help
++	  When all cores go idle after a burst of work, the schedutil governor
++	  does not run again and the last speed stays set, with its supply
++	  voltage. This wakes the cores once a little later, so that the
++	  speed comes down.
++
++	  Useful for battery powered machines that are idle nearly all the time.
++
+ config CPU_FREQ_GOV_CONSERVATIVE
+ 	tristate "'conservative' cpufreq governor"
+ 	select CPU_FREQ_GOV_COMMON
+diff --git a/drivers/cpufreq/Makefile b/drivers/cpufreq/Makefile
+index 6c7a39b7f..4e11e4192 100644
+--- a/drivers/cpufreq/Makefile
++++ b/drivers/cpufreq/Makefile
+@@ -10,6 +10,7 @@ obj-$(CONFIG_CPU_FREQ_GOV_PERFORMANCE)	+= cpufreq_performance.o
+ obj-$(CONFIG_CPU_FREQ_GOV_POWERSAVE)	+= cpufreq_powersave.o
+ obj-$(CONFIG_CPU_FREQ_GOV_USERSPACE)	+= cpufreq_userspace.o
+ obj-$(CONFIG_CPU_FREQ_GOV_ONDEMAND)	+= cpufreq_ondemand.o
++obj-$(CONFIG_CPU_FREQ_SETTLE)		+= cpufreq_settle.o
+ obj-$(CONFIG_CPU_FREQ_GOV_CONSERVATIVE)	+= cpufreq_conservative.o
+ obj-$(CONFIG_CPU_FREQ_GOV_COMMON)		+= cpufreq_governor.o
+ obj-$(CONFIG_CPU_FREQ_GOV_ATTR_SET)	+= cpufreq_governor_attr_set.o
+diff --git a/drivers/cpufreq/cpufreq_settle.c b/drivers/cpufreq/cpufreq_settle.c
+new file mode 100644
+index 000000000..8aa9c1635
+--- /dev/null
++++ b/drivers/cpufreq/cpufreq_settle.c
+@@ -0,0 +1,91 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Bring the processor speed down after a burst of work
++ *
++ * The schedutil governor picks a speed whenever a task starts or stops. When a
++ * burst ends and all cores go idle, nothing starts or stops any more, and the
++ * speed of the burst stays: the clock stands still, but the supply voltage
++ * stays high, and so does the speed of the memory that follows the cores. On a
++ * machine that is idle nearly all the time this is where the power goes.
++ *
++ * So look again a little later. By then the load has faded, and a wakeup of
++ * each core is all the governor needs to notice.
++ */
++
++#include <linux/cpu.h>
++#include <linux/cpufreq.h>
++#include <linux/module.h>
++#include <linux/percpu.h>
++#include <linux/workqueue.h>
++
++static unsigned int delay_ms = 100;
++module_param(delay_ms, uint, 0644);
++MODULE_PARM_DESC(delay_ms, "look again after this time, 0: never");
++
++static DEFINE_PER_CPU(struct work_struct, nudge);
++
++/* The wakeup is what matters */
++static void nudge_fn(struct work_struct *work)
++{
++}
++
++static bool any_fast(void)
++{
++	unsigned int cpu;
++	bool fast = false;
++
++	for_each_online_cpu(cpu) {
++		struct cpufreq_policy *policy __free(put_cpufreq_policy) = cpufreq_cpu_get(cpu);
++
++		if (policy && policy->cur > policy->min)
++			fast = true;
++	}
++	return fast;
++}
++
++static void settle_fn(struct work_struct *work);
++static DECLARE_DELAYED_WORK(settle, settle_fn);
++
++static void look_again(void)
++{
++	unsigned int ms = READ_ONCE(delay_ms);
++
++	if (ms)
++		schedule_delayed_work(&settle, msecs_to_jiffies(ms));
++}
++
++static void settle_fn(struct work_struct *work)
++{
++	unsigned int cpu;
++
++	guard(cpus_read_lock)();
++	if (!any_fast())
++		return;
++	for_each_online_cpu(cpu)
++		schedule_work_on(cpu, per_cpu_ptr(&nudge, cpu));
++	look_again();
++}
++
++static int speed_changed(struct notifier_block *nb, unsigned long when, void *data)
++{
++	struct cpufreq_freqs *freqs = data;
++
++	if (when == CPUFREQ_POSTCHANGE && freqs->new > freqs->policy->min)
++		look_again();
++	return NOTIFY_OK;
++}
++
++static struct notifier_block speed_nb = { .notifier_call = speed_changed };
++
++static int __init settle_init(void)
++{
++	unsigned int cpu;
++
++	for_each_possible_cpu(cpu)
++		INIT_WORK(per_cpu_ptr(&nudge, cpu), nudge_fn);
++	return cpufreq_register_notifier(&speed_nb, CPUFREQ_TRANSITION_NOTIFIER);
++}
++late_initcall(settle_init);
++
++MODULE_DESCRIPTION("Bring the processor speed down after a burst of work");
++MODULE_LICENSE("GPL");

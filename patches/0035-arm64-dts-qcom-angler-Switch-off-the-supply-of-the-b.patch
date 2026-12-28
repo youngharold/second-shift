@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 02:26:52 -0600
+Subject: [PATCH] arm64: dts: qcom: angler: Switch off the supply of the big
+ cores
+
+Nobody starts the Cortex-A57 cores, but the bootloader leaves their supply on.
+---
+ .../boot/dts/qcom/msm8994-huawei-angler-rev-101.dts   | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+index d94047eb9..81ae6735f 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
++++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+@@ -443,6 +443,17 @@ vdd_apc0: s8 {
+ 		regulator-always-on;
+ 		regulator-boot-on;
+ 	};
++
++	/*
++	 * VDD_APC1 feeds the Cortex-A57 cluster, S9 and S10 follow S11. Nobody
++	 * starts these cores, so there is no consumer and it gets switched off.
++	 */
++	vdd_apc1: s11 {
++		regulator-min-microvolt = <700000>;
++		regulator-max-microvolt = <1225000>;
++			/* On since the bootloader. This lets the kernel switch it off. */
++			regulator-boot-on;
++	};
+ };
+ 
+ / {

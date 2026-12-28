@@ -12,7 +12,7 @@
 #include "face.h"
 
 /* The Nexus 6P */
-#define SCREEN		0x03401000UL	/* where the bootloader keeps its picture */
+#define SCREEN_ROOM	0x03400000UL	/* 6 MB, the bootloader keeps its picture in there */
 #define GIC_DIST	0xf9000000UL
 #define GIC_CPU		0xf9002000UL
 #define WATCHDOG	0xf9017000UL
@@ -20,6 +20,9 @@
 #define CTL0_START	(DISPLAY + 0x1000 + 0x1c)
 #define CTL0_FLUSH	(DISPLAY + 0x1000 + 0x18)
 #define CTL0_TOP	(DISPLAY + 0x1000 + 0x14)
+#define LAYER		(DISPLAY + 0x4000)
+#define FRAME_DONE	(1 << 8)	/* the picture has gone to the panel */
+#define POWER_HOLD	0xfc4ab000UL
 #define LOG_ZONE	0x1fe70000UL	/* Linux finds it as "console-ramoops" */
 #define LOG_ROOM	(0x100000 - 12)
 #define TIMER_IRQ	20		/* the virtual timer, firmware may keep the others */
@@ -81,6 +84,7 @@ u64 *map_memory(void)
 		{ 0x1fe00000, 0x20000000, 2 },	/* the log */
 		{ 0x40000000, 0x40400000, 1 },	/* this system */
 		{ 0xf9000000, 0xf9200000, 0 },	/* interrupts, watchdog */
+		{ 0xfc400000, 0xfc600000, 0 },	/* the switch that holds the power */
 		{ 0xfd800000, 0xfda00000, 0 },	/* the display */
 		{ 0xfe800000, 0xfea00000, 0 },	/* the note for the bootloader */
 	};
@@ -102,11 +106,8 @@ static void to_menu(const char *why)
 	say(why);
 	say("\n");
 	reg(0xfe87f65c) = 0x77665500;
-	reg(WATCHDOG + 0x08) = 0;
-	reg(WATCHDOG + 0x10) = 1;
-	reg(WATCHDOG + 0x14) = 1;
-	reg(WATCHDOG + 0x04) = 1;
-	reg(WATCHDOG + 0x08) = 1;
+	barrier();
+	reg(POWER_HOLD) = 0;	/* and should that fail, the watchdog is still there */
 	barrier();
 	for (;;)
 		;
@@ -194,6 +195,8 @@ struct saved *event(int kind, struct saved *s)
 
 /* ---- the screen ---- */
 
+static u32 shown;
+
 static void show(void)
 {
 	if (dirty.x0 >= dirty.x1 || dirty.y0 >= dirty.y1)
@@ -205,6 +208,9 @@ static void show(void)
 			__asm__ volatile("dc cvac, %0" :: "r"(a));
 	}
 	barrier();
+	if (reg(DISPLAY + 0x14) & FRAME_DONE)	/* the one before */
+		shown++;
+	reg(DISPLAY + 0x18) = FRAME_DONE;
 	reg(CTL0_START) = 1;
 	dirty = (struct box){ W, H, 0, 0 };
 }
@@ -265,6 +271,7 @@ static void dog(void)
 			u64 t = now() - born;
 
 			say_hex("pictures ", pictures);
+			say_hex(", reached the panel ", shown);
 			say_hex(", awake in 1/65536 ", 65536 - slept * 65536 / t);
 			to_menu(", time is up");
 		}
@@ -284,14 +291,17 @@ void main(void)
 		say_hex(a % 32 ? " " : "\nctl0 ", reg(DISPLAY + 0x1000 + a));
 	say_hex("\nversion ", reg(DISPLAY));
 	say_hex(", refresh by itself ", reg(DISPLAY + 0x70030));
+	say_hex(", interrupts ", reg(DISPLAY + 0x14));
 	/* The color layers: size, address and stride of what they show */
-	for (u32 p = 0x4000; p <= 0x26000; p += 0x2000)
+	for (u32 p = 0x4000; p <= 0x6000; p += 0x2000)
 		if (reg(DISPLAY + p + 0x14)) {
 			say_hex("\nlayer ", p);
 			say_hex(" size ", reg(DISPLAY + p));
 			say_hex(" address ", reg(DISPLAY + p + 0x14));
 			say_hex(" stride ", reg(DISPLAY + p + 0x24));
 			say_hex(" format ", reg(DISPLAY + p + 0x30));
+			say_hex(" order ", reg(DISPLAY + p + 0x34));
+			say_hex(" from ", reg(DISPLAY + p + 0x08));
 		}
 	say("\n");
 	started_at = option("now=");
@@ -306,7 +316,10 @@ void main(void)
 	reg(GIC_CPU) = 1;
 	barrier();
 
-	fb = (uint8_t *)SCREEN;
+	/* Draw into the picture that is on the screen, wherever the bootloader put it */
+	if (reg(LAYER + 0x14) < SCREEN_ROOM || reg(LAYER + 0x14) + W * H * 3 > 0x04000000 || reg(LAYER + 0x24) != W * 3)
+		to_menu("not the picture this system knows");
+	fb = (uint8_t *)(u64)reg(LAYER + 0x14);
 	born = since = now();
 	start_task(clock);
 	start_task(dog);

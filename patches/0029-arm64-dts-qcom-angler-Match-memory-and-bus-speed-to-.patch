@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 02:19:59 -0600
+Subject: [PATCH] arm64: dts: qcom: angler: Match memory and bus speed to the
+ work
+
+The table is the one the original kernel uses for version 2 of this chip.
+---
+ .../qcom/msm8994-huawei-angler-rev-101.dts    | 54 +++++++++++++++++++
+ 1 file changed, 54 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+index 57f33ca2a..b210622f3 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
++++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+@@ -483,6 +483,9 @@ wifi_phy: phy@fc52e000 {
+ 	pcie1: pcie@fc528000 {
+ 		compatible = "qcom,pcie-msm8994";
+ 		power-domains = <&gcc PCIE_1_GDSC>;
++		interconnects = <&snoc MASTER_PCIE_1 &bimc SLAVE_EBI_CH0>,
++				<&bimc MASTER_AMPSS_M0 &bimc SLAVE_EBI_CH0>;
++		interconnect-names = "pcie-mem", "cpu-pcie";
+ 		qcom,scm-dev-id = <12>;
+ 		bus-range = <0 1>;
+ 		num-lanes = <1>;
+@@ -819,6 +822,47 @@ mnoc: interconnect@fc478000 {
+ 		clock-names = "bus";
+ 		#interconnect-cells = <1>;
+ 	};
++
++	snoc: interconnect@fc460000 {
++		compatible = "qcom,msm8994-snoc";
++		reg = <0xfc460000 0x4000>;
++		#interconnect-cells = <1>;
++	};
++
++	pnoc: interconnect@fc468000 {
++		compatible = "qcom,msm8994-pnoc";
++		reg = <0xfc468000 0x4000>;
++		#interconnect-cells = <1>;
++	};
++
++	cnoc: interconnect@fc480000 {
++		compatible = "qcom,msm8994-cnoc";
++		reg = <0xfc480000 0x4000>;
++		#interconnect-cells = <1>;
++	};
++};
++
++/* The faster the cores, the faster the memory */
++&cpu0 {
++	interconnects = <&bimc MASTER_AMPSS_M0 &bimc SLAVE_EBI_CH0>;
++};
++
++&cpu1 {
++	interconnects = <&bimc MASTER_AMPSS_M0 &bimc SLAVE_EBI_CH0>;
++};
++
++&cpu2 {
++	interconnects = <&bimc MASTER_AMPSS_M0 &bimc SLAVE_EBI_CH0>;
++};
++
++&cpu3 {
++	interconnects = <&bimc MASTER_AMPSS_M0 &bimc SLAVE_EBI_CH0>;
++};
++
++&usb3 {
++	interconnects = <&snoc MASTER_USB3 &bimc SLAVE_EBI_CH0>,
++			<&bimc MASTER_AMPSS_M0 &bimc SLAVE_EBI_CH0>;
++	interconnect-names = "usb-ddr", "apps-usb";
+ };
+ 
+ &mdss {
+@@ -901,60 +945,70 @@ cpu0_opp_table: opp-table-cluster0 {
+ 		opp-384000000 {
+ 			opp-hz = /bits/ 64 <384000000>;
+ 			opp-microvolt = <1000000>;
++			opp-peak-kBps = <1600000>;
+ 			clock-latency-ns = <300000>;
+ 		};
+ 
+ 		opp-460800000 {
+ 			opp-hz = /bits/ 64 <460800000>;
+ 			opp-microvolt = <1000000>;
++			opp-peak-kBps = <1600000>;
+ 			clock-latency-ns = <300000>;
+ 		};
+ 
+ 		opp-672000000 {
+ 			opp-hz = /bits/ 64 <672000000>;
+ 			opp-microvolt = <1000000>;
++			opp-peak-kBps = <2400000>;
+ 			clock-latency-ns = <300000>;
+ 		};
+ 
+ 		opp-768000000 {
+ 			opp-hz = /bits/ 64 <768000000>;
+ 			opp-microvolt = <1000000>;
++			opp-peak-kBps = <3680000>;
+ 			clock-latency-ns = <300000>;
+ 		};
+ 
+ 		opp-864000000 {
+ 			opp-hz = /bits/ 64 <864000000>;
+ 			opp-microvolt = <1115000>;
++			opp-peak-kBps = <4264000>;
+ 			clock-latency-ns = <300000>;
+ 		};
+ 
+ 		opp-960000000 {
+ 			opp-hz = /bits/ 64 <960000000>;
+ 			opp-microvolt = <1115000>;
++			opp-peak-kBps = <6216000>;
+ 			clock-latency-ns = <300000>;
+ 		};
+ 
+ 		opp-1248000000 {
+ 			opp-hz = /bits/ 64 <1248000000>;
+ 			opp-microvolt = <1180000>;
++			opp-peak-kBps = <8288000>;
+ 			clock-latency-ns = <300000>;
+ 		};
+ 
+ 		opp-1344000000 {
+ 			opp-hz = /bits/ 64 <1344000000>;
+ 			opp-microvolt = <1180000>;
++			opp-peak-kBps = <10368000>;
+ 			clock-latency-ns = <300000>;
+ 		};
+ 
+ 		opp-1478400000 {
+ 			opp-hz = /bits/ 64 <1478400000>;
+ 			opp-microvolt = <1180000>;
++			opp-peak-kBps = <12440000>;
+ 			clock-latency-ns = <300000>;
+ 		};
+ 
+ 		opp-1555200000 {
+ 			opp-hz = /bits/ 64 <1555200000>;
+ 			opp-microvolt = <1180000>;
++			opp-peak-kBps = <12440000>;
+ 			clock-latency-ns = <300000>;
+ 		};
+ 	};

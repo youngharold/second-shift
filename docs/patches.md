@@ -28,3 +28,16 @@ They go on top of Linux 7.4 and the 20 patches of [angler-mainline](https://gith
 | [0023](../patches/0023-power-supply-qcom-pmi8994-fg-Do-not-register-a-therm.patch) | this project | power: supply: qcom-pmi8994-fg: Do not register a thermal zone |
 | [0024](../patches/0024-power-supply-qcom-pmi8994-fg-Do-not-report-old-readi.patch) | this project | power: supply: qcom-pmi8994-fg: Do not report old readings for ever |
 | [0025](../patches/0025-soc-qcom-Bring-the-Nexus-6P-back-from-a-start-that-f.patch) | this project | soc: qcom: Bring the Nexus 6P back from a start that failed |
+| [0026](../patches/0026-power-supply-Add-a-driver-to-hold-back-the-PMI8994-c.patch) | this project | power: supply: Add a driver to hold back the PMI8994 charger |
+| [0027](../patches/0027-soc-qcom-Add-a-module-to-change-RPM-clock-requests-b.patch) | this project | soc: qcom: Add a module to change RPM clock requests by hand |
+| [0028](../patches/0028-interconnect-qcom-msm8994-Add-the-cores-USB-PCIe-and.patch) | this project | interconnect: qcom: msm8994: Add the cores, USB, PCIe and three more buses |
+| [0029](../patches/0029-arm64-dts-qcom-angler-Match-memory-and-bus-speed-to-.patch) | this project | arm64: dts: qcom: angler: Match memory and bus speed to the work |
+| [0030](../patches/0030-clk-qcom-clk-smd-rpm-Drop-the-handoff-votes-of-unuse.patch) | davigamer987 | clk: qcom: clk-smd-rpm: Drop the handoff votes of unused clocks |
+| [0031](../patches/0031-clk-qcom-clk-smd-rpm-Switch-off-crypto-engines-and-I.patch) | this project | clk: qcom: clk-smd-rpm: Switch off crypto engines and IPA if unused |
+| [0032](../patches/0032-arm64-dts-qcom-angler-Name-the-reference-clock-of-th.patch) | this project | arm64: dts: qcom: angler: Name the reference clock of the USB PHY |
+| [0033](../patches/0033-firmware-qcom-scm-Set-the-wake-up-address-of-a-core-.patch) | this project | firmware: qcom: scm: Set the wake-up address of a core without PSCI |
+| [0034](../patches/0034-cpuidle-Add-idle-states-for-the-Cortex-A53-cores-of-.patch) | this project | cpuidle: Add idle states for the Cortex-A53 cores of the MSM8994 |
+| [0035](../patches/0035-arm64-dts-qcom-angler-Switch-off-the-supply-of-the-b.patch) | this project | arm64: dts: qcom: angler: Switch off the supply of the big cores |
+| [0036](../patches/0036-drm-msm-mdp5-Ask-for-fast-memory-only-while-the-disp.patch) | this project | drm/msm/mdp5: Ask for fast memory only while the display is on |
+| [0037](../patches/0037-cpufreq-Bring-the-speed-down-after-a-burst-of-work.patch) | this project | cpufreq: Bring the speed down after a burst of work |
+| [0038](../patches/0038-power-supply-pmi8994-fg-Ask-for-access-once-per-read.patch) | this project | power: supply: pmi8994-fg: Ask for access once per reading |

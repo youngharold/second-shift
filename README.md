@@ -12,24 +12,36 @@ A current Linux kernel for the Google Nexus 6P (`angler`, Snapdragon 810), and a
 | Cores in use | 4 small ones | 4 small ones |
 | Speed | fixed at 768 MHz | 384 to 1555 MHz, chosen by the kernel |
 | Heat sensors | power chip only | one in each core, slows down at 75 °C |
-| Battery | not read | level, voltage, current and heat, never changed |
+| Power when idle, screen off | 1.2 W | 0.8 W |
+| Battery | not read | read, and at work kept about half full, so that it ages slowly |
 | Wi-Fi | not set up | WPA2, about 200 Mbit/s, comes back by itself |
 | When it hangs | stays that way | back in its start menu within 35 seconds, tested five ways |
 | Its job | none | watches machines and websites |
 
-At work it is idle nearly all the time and needs about 100 MB of memory with the screen on. All measurements are in [docs/results.md](docs/results.md). What it uses in watts is the one number still missing: it can only be measured without the cable, and that test is ready.
+At work it is idle nearly all the time and needs about 100 MB of memory with the screen on. All measurements are in [docs/results.md](docs/results.md).
+
+<img src="docs/power.svg" alt="Chart: what the idle phone draws from its battery. Before 1204 mW, memory and speed come down and unused parts are off 898 mW, idle cores keep only their contents 847 mW, idle cores switch off 815 mW" width="640">
+
+Most of that was found by asking what keeps running when nothing happens. The display driver wanted fast memory with the screen off. The speed governor left the cores at the speed of their last burst. Reading the battery kept a core awake for seconds. And the idle cores only stopped their clocks, although the chip can switch them off, even without the firmware interface that Linux normally uses for this. [How each step was measured](docs/results.md).
 
 The four large cores stay off on purpose. They use the most power, and they are the part that fails on many of these phones.
 
 ## The parts
-- **Kernel:** Linux 7.4 with 45 patches, [25 of them here](docs/patches.md).
+- **Kernel:** Linux 7.4 with 58 patches, [38 of them here](docs/patches.md).
 - **[caretaker](initramfs/caretaker.c):** the first program on the phone. It looks after the battery, feeds the watchdog and starts everything else again when it ends.
 - **[wifi](initramfs/wifi.c):** a WPA2 client in one file, about 1100 lines, that uses the kernel's own encryption. It [has a test](tests/wifi-test.c) with a made-up attacker.
 - **[watcher](watcher/):** one Go program without other libraries. It looks at web pages, ports and certificates, waits for three failures in a row before it believes one, and can tell a broken website from a broken internet connection or name server at home. How to set it up: [docs/watcher.md](docs/watcher.md).
 
+## Nightlight: a whole system in 21 KB
+<img src="docs/nightlight.png" alt="Nightlight's screen: a thin orange ring that fills with the seconds, large digits, the date, and below it the size of the system and how long it was awake" width="240">
+
+The same phone also runs an operating system that is not Linux. [Nightlight](nightlight/) was written from nothing for this one phone: its first instructions, memory protection, interrupts, tasks that take turns, a log that survives a restart, a watchdog and the screen. It is a night clock, and it sleeps between two seconds. On the phone, 12 of 12 pictures reached the screen, and it was awake for 3.5 % of the time.
+
+It exists to show how little is needed, and as a place to try things on the bare chip. Watching websites stays the job of Linux.
+
 ## What this builds on
 - [angler-mainline](https://github.com/theshubhamp/angler-mainline) by Shubham Patil: 20 patches for the screen, graphics, touch and Wi-Fi on Linux 7.4. This project starts from them.
-- [msm8994-mainline](https://github.com/msm8994-mainline/linux) by davigamer987 and sonic011gamer, made for the OnePlus 2, which has the same chip: the processor clock, the heat sensors and the battery gauge. Their patches are here under their names, fitted to this phone.
+- [msm8994-mainline](https://github.com/msm8994-mainline/linux) by davigamer987 and sonic011gamer, made for the OnePlus 2, which has the same chip: the processor clock, the heat sensors, the battery gauge, and giving back clocks that nobody uses. Their patches are here under their names, fitted to this phone.
 - The first Linux support for this phone by Jeremy McNicoll, and later work by Petr Vorel, both in the official kernel.
 - Google's original kernel for the phone, the reference for its voltages and wiring.
 - The letters on the phone's screen are from the font [Inter](https://rsms.me/inter/) ([license](watcher/OFL-Inter.txt)).

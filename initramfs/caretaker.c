@@ -148,6 +148,23 @@ static int read_int(const char *dir, const char *name, int *v)
 	return end == s ? -1 : 0;
 }
 
+/*
+ * The gauge can hold on to a level that is no longer true, "100 %" above all.
+ * The voltage of the battery cannot, so it has the last word, downwards only.
+ */
+static int believable(int capacity, int mv)
+{
+	int most = 100;
+
+	if (mv > 0 && mv < 3400)
+		most = EMPTY;
+	else if (mv > 0 && mv < 3700)
+		most = CARE_LOW - 1;
+	else if (mv > 0 && mv < 3800)
+		most = CARE_ENOUGH;
+	return capacity < most ? capacity : most;
+}
+
 static const char *care_choice(int capacity, const char *before)
 {
 	static const char charge[] = "auto", rest[] = "inhibit-charge", use[] = "force-discharge";
@@ -169,7 +186,11 @@ static void care(const char *dir, int capacity)
 	int f;
 
 	snprintf(at_work, sizeof(at_work), "%s/at-work", testing ? dir : "/tmp");
-	snprintf(charger, sizeof(charger), "%s/../charger/charge_behaviour", dir);
+	/* "battery" is a link into the device tree there, so ".." is not next door */
+	if (testing)
+		snprintf(charger, sizeof(charger), "%s/../charger/charge_behaviour", dir);
+	else
+		strcpy(charger, "/sys/class/power_supply/charger/charge_behaviour");
 	if (access(at_work, F_OK) || !access("/tmp/no-care", F_OK)) {
 		if (!*before)
 			return;
@@ -180,8 +201,13 @@ static void care(const char *dir, int capacity)
 	if (want == before && now() - when < 240)
 		return;
 	f = open(charger, O_WRONLY | O_CLOEXEC | (testing ? O_TRUNC : 0));
-	if (f < 0)
+	if (f < 0) {
+		static int told;
+
+		if (!told++)
+			say("no battery care, %s: %s", charger, strerror(errno));
 		return;
+	}
 	if (write(f, want, strlen(want)) != (ssize_t)strlen(want))
 		say("the charger does not take %s: %s", want, strerror(errno));
 	else if (want != before)
@@ -210,13 +236,15 @@ static void reader(int out, const char *dir, int every)
 {
 	for (;; sleep(every)) {
 		struct reading r;
-		int ua = 0;
+		int ua = 0, uv = 0;
 
 		if (read_int(dir, "temp", &r.temp) || read_int(dir, "capacity", &r.capacity))
 			continue;
 		if (r.temp < -400 || r.temp > 1200 || r.capacity < 0 || r.capacity > 100)
 			continue;
 		read_int(dir, "current_now", &ua);
+		read_int(dir, "voltage_now", &uv);
+		r.capacity = believable(r.capacity, uv / 1000);
 		r.current_ma = ua / 1000;
 		if (write(out, &r, sizeof(r)) != sizeof(r))
 			_exit(1);

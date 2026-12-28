@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 03:18:48 -0600
+Subject: [PATCH] power: supply: pmi8994-fg: Ask for access once per reading
+
+The gauge lets others at its memory once per measuring cycle, up to 1.5 s
+apart. Reading temperature, voltage and current asked for it three times, and
+looked every one or two milliseconds whether it had been granted, which kept a
+core from sleeping. Keep the access for all three, and look less often.
+---
+ drivers/power/supply/qcom-pmi8994-fg.c | 32 ++++++++++++++++++--------
+ 1 file changed, 22 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/power/supply/qcom-pmi8994-fg.c b/drivers/power/supply/qcom-pmi8994-fg.c
+index 6a14b52e2..0c594835c 100644
+--- a/drivers/power/supply/qcom-pmi8994-fg.c
++++ b/drivers/power/supply/qcom-pmi8994-fg.c
+@@ -127,6 +127,8 @@ struct pmi8994_fg {
+ 	u32 chg_iterm_ma;
+ 	u32 resume_soc;
+ 	unsigned long telem_jiffies;
++	struct mutex telem_lock;	/* one refresh at a time */
++	bool keep_access;		/* several reads in one go */
+ 	int voltage_uv;
+ 	int current_ua;
+ 	int temp_decidegc;
+@@ -187,7 +189,8 @@ static int fg_req_access(struct pmi8994_fg *fg)
+ 					RIF_MEM_ACCESS_REQ, 0);
+ 			return -ETIMEDOUT;
+ 		}
+-		usleep_range(1000, 2000);
++		/* The gauge lets others in once per cycle, that takes up to 1.5 s */
++		usleep_range(8000, 12000);
+ 	}
+ 
+ 	return 0;
+@@ -258,7 +261,8 @@ static int fg_mem_read(struct pmi8994_fg *fg, u16 address, int offset,
+ 	}
+ 
+ out:
+-	fg_release_access(fg);
++	if (!fg->keep_access)
++		fg_release_access(fg);
+ 	return rc;
+ }
+ 
+@@ -318,7 +322,8 @@ static int fg_mem_write(struct pmi8994_fg *fg, u16 address, int offset,
+ 	}
+ 
+ out:
+-	fg_release_access(fg);
++	if (!fg->keep_access)
++		fg_release_access(fg);
+ 	return rc;
+ }
+ 
+@@ -634,6 +639,8 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
+ {
+ 	int rc, uv, ua, temp;
+ 
++	/* Whoever waited here finds fresh values */
++	guard(mutex)(&fg->telem_lock);
+ 	if (fg->telem_valid &&
+ 	    time_before(jiffies,
+ 			fg->telem_jiffies + msecs_to_jiffies(TELEM_CACHE_MS)))
+@@ -654,7 +661,7 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
+ 					RIF_MEM_ACCESS_REQ, RIF_MEM_ACCESS_REQ);
+ 			while (!fg_mem_available(fg) &&
+ 			       time_before(jiffies, deadline))
+-				usleep_range(1000, 2000);
++				usleep_range(8000, 12000);
+ 			if (!fg_mem_available(fg)) {
+ 				fg_masked_write(fg, fg->mem_base + MEM_INTF_CFG,
+ 						RIF_MEM_ACCESS_REQ, 0);
+@@ -665,13 +672,17 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
+ 		mutex_unlock(&fg->lock);
+ 	}
+ 
++	/* Each time of asking for access costs a cycle of the gauge, so ask once */
++	WRITE_ONCE(fg->keep_access, true);
+ 	rc = fg_batt_temp_decidegc(fg, &temp);
+-	if (rc)
+-		return rc;
+-	rc = fg_voltage_uv(fg, &uv);
+-	if (rc)
+-		return rc;
+-	rc = fg_current_ua(fg, &ua);
++	if (!rc)
++		rc = fg_voltage_uv(fg, &uv);
++	if (!rc)
++		rc = fg_current_ua(fg, &ua);
++	mutex_lock(&fg->lock);
++	WRITE_ONCE(fg->keep_access, false);
++	fg_release_access(fg);
++	mutex_unlock(&fg->lock);
+ 	if (rc)
+ 		return rc;
+ 
+@@ -905,6 +916,7 @@ static int fg_probe(struct platform_device *pdev)
+ 		return -ENOMEM;
+ 
+ 	fg->dev = &pdev->dev;
++	mutex_init(&fg->telem_lock);
+ 	mutex_init(&fg->lock);
+ 
+ 	fg->regmap = dev_get_regmap(pdev->dev.parent, NULL);

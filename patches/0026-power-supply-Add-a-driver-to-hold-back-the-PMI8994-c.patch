@@ -1,0 +1,388 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 02:10:55 -0600
+Subject: [PATCH] power: supply: Add a driver to hold back the PMI8994 charger
+
+A phone that never leaves its cable keeps its battery full, and that is what
+ages it fastest. Offer the two switches of the charger that can make charging
+less: let the battery rest while the cable feeds the phone, or run the phone
+from its battery although the cable is there.
+
+The second one also makes it possible to measure what the phone uses without
+pulling the cable. All limits stay as the bootloader set them.
+---
+ .../qcom/msm8994-huawei-angler-rev-101.dts    |   7 +-
+ arch/arm64/boot/dts/qcom/pmi8994.dtsi         |   6 +
+ drivers/power/supply/Kconfig                  |  12 +
+ drivers/power/supply/Makefile                 |   1 +
+ drivers/power/supply/qcom-pmi8994-charger.c   | 291 ++++++++++++++++++
+ 5 files changed, 316 insertions(+), 1 deletion(-)
+ create mode 100644 drivers/power/supply/qcom-pmi8994-charger.c
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+index f895ee439..57f33ca2a 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
++++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+@@ -1108,7 +1108,12 @@ &cpucc {
+ 	required-opps = <&rpmpd_opp_super_turbo>;
+ };
+ 
+-/* Read only: the charger and the gauge keep what the phone's firmware set up */
++/* Can only make charging less. Its limits stay as the phone's firmware set them */
++&pmi8994_charger {
++	status = "okay";
++};
++
++/* Read only: the gauge keeps what the phone's firmware set up */
+ &pmi8994_fg {
+ 	monitored-battery = <&battery>;
+ 	qcom,read-only;
+diff --git a/arch/arm64/boot/dts/qcom/pmi8994.dtsi b/arch/arm64/boot/dts/qcom/pmi8994.dtsi
+index 50821bfd0..6f5250a34 100644
+--- a/arch/arm64/boot/dts/qcom/pmi8994.dtsi
++++ b/arch/arm64/boot/dts/qcom/pmi8994.dtsi
+@@ -30,6 +30,12 @@ pmi8994_mpps: mpps@a000 {
+ 			#interrupt-cells = <2>;
+ 		};
+ 
++		pmi8994_charger: charger@1000 {
++			compatible = "qcom,pmi8994-charger";
++			reg = <0x1000>;
++			status = "disabled";
++		};
++
+ 		pmi8994_fg: fuel-gauge@4000 {
+ 			compatible = "qcom,pmi8994-fg";
+ 			reg = <0x4000>;
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index 74f7fe66e..06a00f770 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -767,6 +767,18 @@ config BATTERY_QCOM_PMI8994_FG
+ 	  To compile this driver as module, choose M here: the
+ 	  module will be called qcom-pmi8994-fg.
+ 
++config CHARGER_QCOM_PMI8994
++	tristate "Qualcomm PMI8994 charger, status and holding back"
++	depends on MFD_SPMI_PMIC || COMPILE_TEST
++	help
++	  Say Y to see what the charger in PMI8994 does, to let the battery
++	  rest while the cable feeds the device, or to run from the battery
++	  for some minutes although the cable is in. Everything else about
++	  charging stays as the bootloader has set it up.
++
++	  To compile this driver as module, choose M here: the
++	  module will be called qcom-pmi8994-charger.
++
+ config CHARGER_PM8916_LBC
+ 	tristate "Qualcomm PM8916 Linear Battery Charger support"
+ 	depends on MFD_SPMI_PMIC || COMPILE_TEST
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index 3c1f99152..2e8d52847 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -97,6 +97,7 @@ obj-$(CONFIG_CHARGER_MT6370)	+= mt6370-charger.o
+ obj-$(CONFIG_CHARGER_QCOM_SMBB)	+= qcom_smbb.o
+ obj-$(CONFIG_BATTERY_PM8916_BMS_VM)	+= pm8916_bms_vm.o
+ obj-$(CONFIG_BATTERY_QCOM_PMI8994_FG)	+= qcom-pmi8994-fg.o
++obj-$(CONFIG_CHARGER_QCOM_PMI8994)	+= qcom-pmi8994-charger.o
+ obj-$(CONFIG_CHARGER_PM8916_LBC)	+= pm8916_lbc.o
+ obj-$(CONFIG_CHARGER_BQ2415X)	+= bq2415x_charger.o
+ obj-$(CONFIG_CHARGER_BQ24190)	+= bq24190_charger.o
+diff --git a/drivers/power/supply/qcom-pmi8994-charger.c b/drivers/power/supply/qcom-pmi8994-charger.c
+new file mode 100644
+index 000000000..1015a6aa8
+--- /dev/null
++++ b/drivers/power/supply/qcom-pmi8994-charger.c
+@@ -0,0 +1,291 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Charger of the Qualcomm PMI8994: ask what it does, and hold it back
++ *
++ * The bootloader sets up the charging: voltage, current and heat limits. This
++ * driver leaves all of that alone. It only knows the two switches with which
++ * charging can be made less, never more:
++ *
++ *  inhibit-charge    the cable feeds the phone, the battery rests
++ *  force-discharge   the cable is ignored, the phone runs from its battery
++ *
++ * The second one is for measuring and for bringing a full battery down to a
++ * level at which it ages slowly. It ends by itself after some minutes unless
++ * it is asked for again, so a program that dies cannot empty the battery.
++ *
++ * Registers and their meaning are from the driver in Google's angler kernel,
++ * drivers/power/qpnp-smbcharger.c:
++ * Copyright (c) 2014-2015 The Linux Foundation. All rights reserved.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/bits.h>
++#include <linux/cleanup.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/platform_device.h>
++#include <linux/power_supply.h>
++#include <linux/property.h>
++#include <linux/regmap.h>
++#include <linux/workqueue.h>
++
++/* Charging */
++#define CHGR_STS		0x00e
++#define CHG_HOLD_OFF		BIT(3)
++#define CHG_TYPE		GENMASK(2, 1)
++#define CHGR_RT_STS		0x010
++#define CHG_INHIBITED		BIT(1)
++#define CHG_DONE		BIT(7)
++#define CHGR_UNLOCK		0x0d0	/* allows one write to the next one */
++#define UNLOCK			0xa5
++#define CHGR_CFG2		0x0fc
++#define CHG_CONTROL		GENMASK(7, 6)
++#define BY_COMMAND		1	/* CHG_OFF decides, and set means off */
++#define BY_COMMAND_INVERTED	0
++/* Battery interface */
++#define CMD_CHG			0x242
++#define CHG_OFF			BIT(1)
++/* USB input */
++#define USB_RT_STS		0x310
++#define USB_OVERVOLTAGE		BIT(1)
++#define USB_DETECTED		BIT(2)
++#define CMD_IL			0x340
++#define USB_SUSPEND		BIT(4)
++
++static unsigned int discharge_minutes = 10;
++module_param(discharge_minutes, uint, 0644);
++MODULE_PARM_DESC(discharge_minutes, "force-discharge ends after this time");
++
++struct pmi8994_charger {
++	struct device *dev;
++	struct regmap *map;
++	u32 base;
++	unsigned int control;	/* what decided about charging before */
++	struct mutex lock;	/* the two switches and the mode */
++	struct mutex writer;	/* one change with its timer at a time */
++	enum power_supply_charge_behaviour mode;
++	struct delayed_work back;
++};
++
++static int set_control(struct pmi8994_charger *c, unsigned int control)
++{
++	unsigned int cfg2;
++	int ret;
++
++	ret = regmap_read(c->map, c->base + CHGR_CFG2, &cfg2);
++	if (ret || FIELD_GET(CHG_CONTROL, cfg2) == control)
++		return ret;
++	FIELD_MODIFY(CHG_CONTROL, &cfg2, control);
++	ret = regmap_write(c->map, c->base + CHGR_UNLOCK, UNLOCK);
++	return ret ?: regmap_write(c->map, c->base + CHGR_CFG2, cfg2);
++}
++
++static int set_mode(struct pmi8994_charger *c, enum power_supply_charge_behaviour mode)
++{
++	bool no_input = mode == POWER_SUPPLY_CHARGE_BEHAVIOUR_FORCE_DISCHARGE;
++	bool no_charge = mode != POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO;
++	int ret, ret2;
++
++	/* On some phones a pin decides about charging, until the switch is needed */
++	mutex_lock(&c->lock);
++	ret = no_charge ? 0 : set_control(c, c->control);
++	ret2 = regmap_update_bits(c->map, c->base + CMD_CHG, CHG_OFF, no_charge ? CHG_OFF : 0);
++	if (!ret)
++		ret = ret2;
++	if (!ret && no_charge)
++		ret = set_control(c, BY_COMMAND);
++	ret2 = regmap_update_bits(c->map, c->base + CMD_IL, USB_SUSPEND,
++				  no_input ? USB_SUSPEND : 0);
++	if (!ret)
++		ret = ret2;
++	if (!ret)
++		c->mode = mode;
++	mutex_unlock(&c->lock);
++	return ret;
++}
++
++static void back_to_the_cable(struct work_struct *work)
++{
++	struct pmi8994_charger *c = container_of(work, struct pmi8994_charger, back.work);
++	int ret = set_mode(c, POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE);
++
++	if (ret) {
++		dev_err(c->dev, "cannot go back to the cable: %d, trying again\n", ret);
++		schedule_delayed_work(&c->back, 10 * HZ);
++	} else {
++		dev_info(c->dev, "running from the cable again\n");
++	}
++}
++
++static int get_status(struct pmi8994_charger *c, int *val)
++{
++	unsigned int usb, rt, sts;
++	int ret;
++
++	ret = regmap_read(c->map, c->base + USB_RT_STS, &usb);
++	if (!ret)
++		ret = regmap_read(c->map, c->base + CHGR_RT_STS, &rt);
++	if (!ret)
++		ret = regmap_read(c->map, c->base + CHGR_STS, &sts);
++	if (ret)
++		return ret;
++
++	if (!(usb & USB_DETECTED) || c->mode == POWER_SUPPLY_CHARGE_BEHAVIOUR_FORCE_DISCHARGE)
++		*val = POWER_SUPPLY_STATUS_DISCHARGING;
++	else if (!(sts & CHG_HOLD_OFF) && (sts & CHG_TYPE))
++		*val = POWER_SUPPLY_STATUS_CHARGING;
++	else if (rt & (CHG_DONE | CHG_INHIBITED))
++		*val = POWER_SUPPLY_STATUS_FULL;
++	else
++		*val = POWER_SUPPLY_STATUS_NOT_CHARGING;
++	return 0;
++}
++
++static int charger_get(struct power_supply *psy, enum power_supply_property psp,
++		       union power_supply_propval *val)
++{
++	struct pmi8994_charger *c = power_supply_get_drvdata(psy);
++	unsigned int v;
++	int ret;
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_ONLINE:
++		ret = regmap_read(c->map, c->base + USB_RT_STS, &v);
++		if (ret)
++			return ret;
++		val->intval = (v & USB_DETECTED) && !(v & USB_OVERVOLTAGE) &&
++			      c->mode != POWER_SUPPLY_CHARGE_BEHAVIOUR_FORCE_DISCHARGE;
++		return 0;
++	case POWER_SUPPLY_PROP_STATUS:
++		return get_status(c, &val->intval);
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		val->intval = c->mode;
++		return 0;
++	default:
++		return -EINVAL;
++	}
++}
++
++static int charger_set(struct power_supply *psy, enum power_supply_property psp,
++		       const union power_supply_propval *val)
++{
++	struct pmi8994_charger *c = power_supply_get_drvdata(psy);
++
++	if (psp != POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR)
++		return -EINVAL;
++
++	guard(mutex)(&c->writer);
++	cancel_delayed_work_sync(&c->back);
++	if (val->intval == POWER_SUPPLY_CHARGE_BEHAVIOUR_FORCE_DISCHARGE)
++		schedule_delayed_work(&c->back, clamp(discharge_minutes, 1U, 60U) * 60 * HZ);
++	return set_mode(c, val->intval);
++}
++
++static int charger_writeable(struct power_supply *psy, enum power_supply_property psp)
++{
++	return psp == POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR;
++}
++
++static const enum power_supply_property charger_props[] = {
++	POWER_SUPPLY_PROP_ONLINE,
++	POWER_SUPPLY_PROP_STATUS,
++	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
++};
++
++static const struct power_supply_desc charger_desc = {
++	.name = "charger",
++	.type = POWER_SUPPLY_TYPE_USB,
++	.properties = charger_props,
++	.num_properties = ARRAY_SIZE(charger_props),
++	.charge_behaviours = BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) |
++			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE) |
++			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_FORCE_DISCHARGE),
++	.get_property = charger_get,
++	.set_property = charger_set,
++	.property_is_writeable = charger_writeable,
++};
++
++/* Whatever starts next must find a charger that charges */
++static void charger_normal(void *data)
++{
++	struct pmi8994_charger *c = data;
++
++	cancel_delayed_work_sync(&c->back);
++	set_mode(c, POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO);
++}
++
++static int charger_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct power_supply_config cfg = { };
++	struct power_supply *psy;
++	struct pmi8994_charger *c;
++	unsigned int cfg2, chg, usb;
++	int ret;
++
++	c = devm_kzalloc(dev, sizeof(*c), GFP_KERNEL);
++	if (!c)
++		return -ENOMEM;
++	c->dev = dev;
++	mutex_init(&c->lock);
++	mutex_init(&c->writer);
++	INIT_DELAYED_WORK(&c->back, back_to_the_cable);
++	c->map = dev_get_regmap(dev->parent, NULL);
++	if (!c->map)
++		return -ENODEV;
++	ret = device_property_read_u32(dev, "reg", &c->base);
++	if (ret)
++		return ret;
++
++	ret = regmap_read(c->map, c->base + CHGR_CFG2, &cfg2);
++	if (!ret)
++		ret = regmap_read(c->map, c->base + CMD_CHG, &chg);
++	if (!ret)
++		ret = regmap_read(c->map, c->base + CMD_IL, &usb);
++	if (ret)
++		return ret;
++	c->control = FIELD_GET(CHG_CONTROL, cfg2);
++	if (c->control == BY_COMMAND_INVERTED)
++		return dev_err_probe(dev, -ENODEV, "unknown setup %#x, leaving it alone\n", cfg2);
++
++	/* A crash may have left the switches set */
++	if ((chg & CHG_OFF) || (usb & USB_SUSPEND))
++		dev_info(dev, "was still held back: %#x %#x\n", chg, usb);
++	ret = set_mode(c, POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO);
++	if (ret)
++		return ret;
++	ret = devm_add_action_or_reset(dev, charger_normal, c);
++	if (ret)
++		return ret;
++
++	platform_set_drvdata(pdev, c);
++	cfg.drv_data = c;
++	cfg.fwnode = dev_fwnode(dev);
++	psy = devm_power_supply_register(dev, &charger_desc, &cfg);
++	return PTR_ERR_OR_ZERO(psy);
++}
++
++static void charger_shutdown(struct platform_device *pdev)
++{
++	charger_normal(platform_get_drvdata(pdev));
++}
++
++static const struct of_device_id charger_match[] = {
++	{ .compatible = "qcom,pmi8994-charger" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, charger_match);
++
++static struct platform_driver charger_driver = {
++	.probe = charger_probe,
++	.shutdown = charger_shutdown,
++	.driver = {
++		.name = "qcom-pmi8994-charger",
++		.of_match_table = charger_match,
++	},
++};
++module_platform_driver(charger_driver);
++
++MODULE_DESCRIPTION("Hold back the charger of the Qualcomm PMI8994");
++MODULE_LICENSE("GPL");

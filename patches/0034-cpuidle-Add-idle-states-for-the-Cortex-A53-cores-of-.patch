@@ -1,0 +1,325 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 03:18:46 -0600
+Subject: [PATCH] cpuidle: Add idle states for the Cortex-A53 cores of the
+ MSM8994
+
+Without PSCI the kernel has to program the power controller of each core
+itself. Offer three states: clock off, retention at a low voltage, and core
+off. The sequences are those of the original kernel.
+
+The firmware counts the cores that are on, under a lock shared with it. It has
+to be taken before a core asks to be switched off, and the firmware gives it
+back.
+
+On an idle Nexus 6P this saves about 90 of 900 mW.
+---
+ drivers/cpuidle/Kconfig.arm       |   7 +
+ drivers/cpuidle/Makefile          |   1 +
+ drivers/cpuidle/cpuidle-msm8994.c | 267 ++++++++++++++++++++++++++++++
+ 3 files changed, 275 insertions(+)
+ create mode 100644 drivers/cpuidle/cpuidle-msm8994.c
+
+diff --git a/drivers/cpuidle/Kconfig.arm b/drivers/cpuidle/Kconfig.arm
+index b88b01aa5..b5bfae7f5 100644
+--- a/drivers/cpuidle/Kconfig.arm
++++ b/drivers/cpuidle/Kconfig.arm
+@@ -116,6 +116,13 @@ config ARM_TEGRA_CPUIDLE
+ 	help
+ 	  Select this to enable cpuidle for NVIDIA Tegra20/30/114/124 SoCs.
+ 
++config ARM_MSM8994_CPUIDLE
++	bool "CPU idle states for the Cortex-A53 cores of the MSM8994"
++	depends on ARCH_QCOM && ARM64 && QCOM_SCM=y
++	help
++	  Lets the small cores of the Qualcomm MSM8994 rest at a lower voltage
++	  while they wait. Only for phones whose firmware has no PSCI.
++
+ config ARM_QCOM_SPM_CPUIDLE
+ 	bool "CPU Idle Driver for Qualcomm Subsystem Power Manager (SPM)"
+ 	depends on (ARCH_QCOM || COMPILE_TEST) && !ARM64 && MMU
+diff --git a/drivers/cpuidle/Makefile b/drivers/cpuidle/Makefile
+index 88cbc2a7a..6cfa5ca55 100644
+--- a/drivers/cpuidle/Makefile
++++ b/drivers/cpuidle/Makefile
+@@ -28,6 +28,7 @@ obj-$(CONFIG_ARM_CPUIDLE)		+= cpuidle-arm.o
+ obj-$(CONFIG_ARM_PSCI_CPUIDLE)		+= cpuidle-psci.o
+ obj-$(CONFIG_ARM_PSCI_CPUIDLE_DOMAIN)	+= cpuidle-psci-domain.o
+ obj-$(CONFIG_ARM_TEGRA_CPUIDLE)		+= cpuidle-tegra.o
++obj-$(CONFIG_ARM_MSM8994_CPUIDLE)	+= cpuidle-msm8994.o
+ obj-$(CONFIG_ARM_QCOM_SPM_CPUIDLE)	+= cpuidle-qcom-spm.o
+ 
+ ###############################################################################
+diff --git a/drivers/cpuidle/cpuidle-msm8994.c b/drivers/cpuidle/cpuidle-msm8994.c
+new file mode 100644
+index 000000000..327daa144
+--- /dev/null
++++ b/drivers/cpuidle/cpuidle-msm8994.c
+@@ -0,0 +1,267 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Deeper idle states for the Cortex-A53 cores of the Qualcomm MSM8994
++ *
++ * Every core has a small power controller of its own (SAW, version 3.0). It
++ * runs a sequence of steps when the core executes WFI, and the steps back when
++ * an interrupt comes. The kernel only picks the sequence.
++ *
++ * The first sequence stops the core's clock. The second one, retention, also
++ * moves the core from the shared supply to its own regulator at a voltage that
++ * just keeps the contents. The third one switches the core off. Its registers
++ * are gone then, the secure firmware starts it again at cpu_resume().
++ *
++ * Sequences and voltages are those of Google's angler kernel
++ * (msm8994-v2-pm.dtsi, spm-v2.c, cpu_pwr_ctl.c, msm-pm.c):
++ * Copyright (c) 2011-2015, The Linux Foundation. All rights reserved.
++ */
++
++#define pr_fmt(fmt) "cpuidle-msm8994: " fmt
++
++#include <linux/cpu.h>
++#include <linux/cpu_pm.h>
++#include <linux/cpuidle.h>
++#include <linux/delay.h>
++#include <linux/firmware/qcom/qcom_scm.h>
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/of.h>
++#include <linux/percpu.h>
++
++#include <asm/suspend.h>
++
++/* SAW, one per core */
++#define SAW_BASE(n)		(0xf9089000 + (n) * 0x10000)
++#define SAW_CFG			0x08
++#define SAW_SPM_CTL		0x30
++#define   SPM_CTL_EN		BIT(0)
++#define   SPM_CTL_INIT		0x8
++#define   SPM_CTL_START(o)	((o) << 4)
++#define   SPM_CTL_OFF		BIT(16)
++#define SAW_SPM_DLY		0x34
++#define SAW_SEQ_ENTRY		0x400
++#define SAW_VERSION		0xfd0
++
++/* How the core and the bus agree before the core sleeps, for each sequence */
++#define Q2S(n)			(0xf908b060 + (n) * 0x10000)
++#define   Q2S_WFI		BIT(1)	/* no need to ask the bus */
++#define   Q2S_RET		0
++#define   Q2S_OFF		(BIT(2) | BIT(1))	/* the older way, do not ask */
++
++/*
++ * A lock between processors. The firmware counts the cores that are on, and
++ * expects this one to be held when a core asks to be switched off. It gives
++ * the lock back itself.
++ */
++#define TCSR_MUTEX_7		(0xfd484000 + 7 * 0x80)
++#define   MUTEX_OWNER(cpu)	(0x10 + (cpu))
++
++/* The core's own regulator */
++#define LDO_BASE(n)		(0xf9070000 + (n) * 0x1000)
++#define LDO_CTL			0x00
++#define LDO_VREF		0x04
++#define   LDO_VREF_RET(v)	((v) << 8)
++#define LDO_CFG0		0x0c
++#define LDO_CFG1		0x10
++#define LDO_CFG2		0x28
++#define A53_VREF_RET		0x2a
++
++static const u8 sequences[] = {
++	/* 0: stop the clock */
++	0x03, 0x2f, 0x0b, 0x0f,
++	/* 4: retention */
++	0x50, 0x2b, 0x00, 0xc0, 0x14, 0x3b, 0xb0, 0xe2, 0xa0, 0x92, 0x1b, 0x50,
++	0x03, 0x2f, 0x0b, 0x50, 0x2b, 0x92, 0x1b, 0xe2, 0x1b, 0xa0, 0xb0, 0x14,
++	0x3b, 0x70, 0x70, 0xc0, 0x00, 0x50, 0x0f,
++	/* 35: off */
++	0x00, 0x40, 0x30, 0x50, 0x2b, 0xc0, 0x14, 0x3b, 0x24, 0x3b, 0x80, 0xe2,
++	0xa0, 0x92, 0x1b, 0x50, 0x03, 0x2f, 0x0b, 0x50, 0x2b, 0x92, 0x1b, 0xe2,
++	0x1b, 0xa0, 0x80, 0x24, 0x3b, 0x14, 0x3b, 0xc0, 0x50, 0x00, 0x40, 0x30,
++	0x0f,
++};
++
++#define START_WFI		0
++#define START_RET		4
++#define START_OFF		35
++
++struct core {
++	void __iomem *saw, *q2s;
++};
++
++static DEFINE_PER_CPU(struct core, cores);
++static void __iomem *handoff;
++
++static __always_inline void pick(struct core *c, u32 start, u32 q2s)
++{
++	writel_relaxed(SPM_CTL_INIT | SPM_CTL_EN | start, c->saw + SAW_SPM_CTL);
++	writel_relaxed(q2s, c->q2s);
++	/* Both must have arrived before the core stops */
++	readl_relaxed(c->saw + SAW_SPM_CTL);
++	readl_relaxed(c->q2s);
++	mb();
++}
++
++static __cpuidle int enter_wfi(struct cpuidle_device *dev, struct cpuidle_driver *drv, int i)
++{
++	dsb(sy);
++	wfi();
++	return i;
++}
++
++static __cpuidle int enter_retention(struct cpuidle_device *dev, struct cpuidle_driver *drv, int i)
++{
++	struct core *c = this_cpu_ptr(&cores);
++
++	if (!c->saw)
++		return enter_wfi(dev, drv, i);
++	pick(c, SPM_CTL_START(START_RET), Q2S_RET);
++	dsb(sy);
++	wfi();
++	pick(c, SPM_CTL_START(START_WFI), Q2S_WFI);
++	return i;
++}
++
++static int power_down(unsigned long unused)
++{
++	qcom_scm_cpu_power_down(QCOM_SCM_CPU_PWR_DOWN_L2_ON);
++	/* Only gets here if an interrupt was waiting already */
++	return -EBUSY;
++}
++
++static int switch_off(struct core *c)
++{
++	u32 me = MUTEX_OWNER(smp_processor_id());
++	int ret, tries = 200;
++
++	do {
++		writel_relaxed(me, handoff);
++		mb();
++		if (!tries--)
++			return -EBUSY;
++	} while (readl_relaxed(handoff) != me);
++
++	pick(c, SPM_CTL_START(START_OFF) | SPM_CTL_OFF, Q2S_OFF);
++	ret = cpu_suspend(0, power_down);
++	pick(c, SPM_CTL_START(START_WFI), Q2S_WFI);
++	if (readl_relaxed(handoff) == me)
++		writel_relaxed(0, handoff);
++	return ret;
++}
++
++static __cpuidle int enter_off(struct cpuidle_device *dev, struct cpuidle_driver *drv, int i)
++{
++	struct core *c = this_cpu_ptr(&cores);
++
++	if (!c->saw) {
++		/* This state does its own accounting for RCU, see its flags */
++		ct_cpuidle_enter();
++		enter_wfi(dev, drv, i);
++		ct_cpuidle_exit();
++		return i;
++	}
++	return CPU_PM_CPU_IDLE_ENTER_PARAM_RCU(switch_off, i, c);
++}
++
++static struct cpuidle_driver msm8994_idle = {
++	.name = "msm8994",
++	.owner = THIS_MODULE,
++	.states = {
++		{
++			.name = "WFI",
++			.desc = "Clock off",
++			.enter = enter_wfi,
++			.exit_latency = 1,
++			.target_residency = 1,
++		},
++		{
++			.name = "RET",
++			.desc = "Retention",
++			.enter = enter_retention,
++			.flags = CPUIDLE_FLAG_TIMER_STOP,
++			.exit_latency = 100,
++			.target_residency = 400,
++		},
++		{
++			.name = "OFF",
++			.desc = "Core switched off",
++			.enter = enter_off,
++			.flags = CPUIDLE_FLAG_TIMER_STOP | CPUIDLE_FLAG_RCU_IDLE,
++			.exit_latency = 700,
++			.target_residency = 3000,
++		},
++	},
++	.state_count = 3,
++};
++
++static void set(void __iomem *reg, u32 mask, u32 val)
++{
++	writel_relaxed((readl_relaxed(reg) & ~mask) | val, reg);
++}
++
++/* The start sequence of a core must not find this controller at work already */
++static int prepare(unsigned int cpu)
++{
++	void __iomem *base = ioremap(SAW_BASE(cpu), 0x1000);
++	void __iomem *ldo = ioremap(LDO_BASE(cpu), 0x1000);
++	void __iomem *q2s = ioremap(Q2S(cpu), 8);
++	u32 word, version;
++
++	if (per_cpu(cores, cpu).saw)
++		return 0;
++	if (!base || !ldo || !q2s)
++		return -ENOMEM;
++	version = readl(base + SAW_VERSION);
++	pr_info("CPU%u: version %x cfg %x ctl %x dly %x q2s %x ldo %x %x %x %x %x\n", cpu, version,
++		readl(base + SAW_CFG), readl(base + SAW_SPM_CTL), readl(base + SAW_SPM_DLY),
++		readl(q2s), readl(ldo + LDO_CTL), readl(ldo + LDO_VREF), readl(ldo + LDO_CFG0),
++		readl(ldo + LDO_CFG1), readl(ldo + LDO_CFG2));
++	if (version >> 28 != 3)
++		return -ENODEV;
++
++	set(ldo + LDO_CFG2, 0xff, 0x12);
++	set(ldo + LDO_CFG0, 0xffff, 0xf8c2);
++	set(ldo + LDO_CFG1, 0xff00ff, 0x4a0060);
++	set(ldo + LDO_VREF, BIT(16), 0);			/* out of reset */
++	set(ldo + LDO_VREF, LDO_VREF_RET(0x7f), LDO_VREF_RET(A53_VREF_RET));
++	/* Take the voltage over */
++	writel(0, ldo + LDO_CTL);
++	writel(1, ldo + LDO_CTL);
++	udelay(1);
++	writel(0, ldo + LDO_CTL);
++
++	writel(1, base + SAW_CFG);
++	writel(0x3c100c00, base + SAW_SPM_DLY);
++	for (int i = 0; i < sizeof(sequences); i += 4) {
++		word = 0;
++		for (int k = 0; k < 4 && i + k < sizeof(sequences); k++)
++			word |= (u32)sequences[i + k] << k * 8;
++		writel(word, base + SAW_SEQ_ENTRY + i);
++	}
++	per_cpu(cores, cpu) = (struct core){ base, q2s };
++	pick(per_cpu_ptr(&cores, cpu), SPM_CTL_START(START_WFI), Q2S_WFI);
++	iounmap(ldo);
++	return 0;
++}
++
++static int __init msm8994_idle_init(void)
++{
++	int ret;
++
++	BUILD_BUG_ON(sizeof(sequences) != START_OFF + 37);
++	if (!of_machine_is_compatible("qcom,msm8994") || !qcom_scm_is_available())
++		return -ENODEV;
++	handoff = ioremap(TCSR_MUTEX_7, 4);
++	if (!handoff)
++		return -ENOMEM;
++	ret = qcom_scm_set_warm_boot_addr_mc(__pa_symbol(cpu_resume), BIT(0) | BIT(1) | BIT(2) | BIT(3),
++					     BIT(0), BIT(0));
++	if (ret) {
++		pr_warn("no way back for a core that is off: %d\n", ret);
++		msm8994_idle.state_count--;
++	}
++	ret = cpuhp_setup_state(CPUHP_AP_ONLINE_DYN, "cpuidle/msm8994:online", prepare, NULL);
++	if (ret < 0)
++		return ret;
++	return cpuidle_register(&msm8994_idle, NULL);
++}
++late_initcall(msm8994_idle_init);

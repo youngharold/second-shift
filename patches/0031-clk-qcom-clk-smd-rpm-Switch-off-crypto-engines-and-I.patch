@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 02:20:00 -0600
+Subject: [PATCH] clk: qcom: clk-smd-rpm: Switch off crypto engines and IPA if
+ unused
+
+Together they cost about 40 mW on the Nexus 6P.
+---
+ drivers/clk/qcom/clk-smd-rpm.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/clk/qcom/clk-smd-rpm.c b/drivers/clk/qcom/clk-smd-rpm.c
+index 14464f28e..60d233f28 100644
+--- a/drivers/clk/qcom/clk-smd-rpm.c
++++ b/drivers/clk/qcom/clk-smd-rpm.c
+@@ -445,8 +445,10 @@ static void clk_smd_rpm_unprepare_unused(struct clk_hw *hw)
+ 
+ 	r->handed_off = false;
+ 
+-	/* Nothing needs an unused XO buffer, awake or asleep */
+-	if (r->rpm_res_type == QCOM_SMD_RPM_CLK_BUF_A) {
++	/* Nothing needs an unused XO buffer, crypto engine or IPA, awake or asleep */
++	if (r->rpm_res_type == QCOM_SMD_RPM_CLK_BUF_A ||
++	    r->rpm_res_type == QCOM_SMD_RPM_CE_CLK ||
++	    r->rpm_res_type == QCOM_SMD_RPM_IPA_CLK) {
+ 		clk_smd_rpm_unprepare(hw);
+ 		return;
+ 	}

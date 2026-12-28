@@ -28,13 +28,20 @@ try nonsense         10 9999 80 0       y 40 &
 # care: the battery's way through a day, and what the charger must be told
 care() {
     d=$w/care; mkdir -p "$d/b" "$d/charger"; echo 300 >"$d/b/temp"; echo 0 >"$d/b/current_now"; touch "$d/stay" "$d/b/at-work" "$d/charger/charge_behaviour"
-    c1=""; echo 100 >"$d/b/capacity"; timeout 40 "$c" test "$d/b" "$d/stay" >"$d/out" & sleep 1
+    c1=""; echo 100 >"$d/b/capacity"; timeout 50 "$c" test "$d/b" "$d/stay" >"$d/out" & sleep 1
     for step in 100:force-discharge 62:force-discharge 56:force-discharge 55:inhibit-charge 60:inhibit-charge \
                 45:inhibit-charge 44:auto 54:auto 55:inhibit-charge 63:force-discharge 30:auto; do
         echo "${step%:*}" >"$d/b/capacity.new"; mv "$d/b/capacity.new" "$d/b/capacity"; sleep 2.2
         got=$(cat "$d/charger/charge_behaviour" 2>/dev/null)
         [ "$got" = "${step#*:}" ] || { echo "WRONG: at ${step%:*} percent the charger was told '$got'"; echo x >>"$w/bad"; }
     done
+    # A gauge that is stuck at 100, while the voltage tells the truth
+    for step in 4200000:force-discharge 3790000:inhibit-charge 3690000:auto 3750000:inhibit-charge; do
+        echo 100 >"$d/b/capacity"; echo "${step%:*}" >"$d/b/voltage_now"; sleep 2.2
+        got=$(cat "$d/charger/charge_behaviour")
+        [ "$got" = "${step#*:}" ] || { echo "WRONG: at ${step%:*} uV and a stuck gauge the charger was told '$got'"; echo x >>"$w/bad"; }
+    done
+    echo 4000000 >"$d/b/voltage_now"
     rm "$d/b/at-work"; sleep 2.2; [ "$(cat "$d/charger/charge_behaviour")" = auto ] || { echo "WRONG: the charger was not given back"; echo x >>"$w/bad"; }
     echo untouched >"$d/charger/charge_behaviour"; echo 90 >"$d/b/capacity"; sleep 2.2
     [ "$(cat "$d/charger/charge_behaviour")" = untouched ] || { echo "WRONG: care without work"; echo x >>"$w/bad"; }
@@ -48,7 +55,13 @@ heard() {
     kill -0 $p 2>/dev/null || { echo "WRONG: left although somebody was talking"; echo x >>"$w/bad"; }
     wait $p; [ $? = 12 ] && echo "right: goes to the menu when it gets quiet" || { echo "WRONG: did not leave"; echo x >>"$w/bad"; }
 }
+stuck() {   # really empty, whatever the gauge says
+    d=$w/stuck; mkdir -p "$d/b"; echo 300 >"$d/b/temp"; echo 100 >"$d/b/capacity"; echo -200000 >"$d/b/current_now"; echo 3350000 >"$d/b/voltage_now"
+    timeout 30 "$c" test "$d/b" "$d/stay" >"$d/out"; r=$?
+    [ $r = 11 ] && echo "right: empty by voltage, gauge stuck at 100" || { echo "WRONG: empty by voltage gave $r"; echo x >>"$w/bad"; }
+}
 care &
+stuck &
 wait; heard
 [ ! -e "$w/bad" ] && echo "all rules work"
 r=$?; rm -rf "$w"; exit $r

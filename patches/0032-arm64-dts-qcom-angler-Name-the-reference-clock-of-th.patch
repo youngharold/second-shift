@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 02:23:43 -0600
+Subject: [PATCH] arm64: dts: qcom: angler: Name the reference clock of the USB
+ PHY
+
+The original kernel lists LN_BB_CLK for this port. It only worked because
+nothing ever switched that buffer off.
+---
+ arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+index b210622f3..d94047eb9 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
++++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+@@ -860,6 +860,13 @@ &cpu3 {
+ };
+ 
+ &usb3 {
++	/* The last one feeds the PHY. Without it the port is dead. */
++	clocks = <&gcc GCC_USB30_MASTER_CLK>,
++		 <&gcc GCC_SYS_NOC_USB3_AXI_CLK>,
++		 <&gcc GCC_USB30_SLEEP_CLK>,
++		 <&gcc GCC_USB30_MOCK_UTMI_CLK>,
++		 <&rpmcc RPM_SMD_LN_BB_CLK>;
++	clock-names = "core", "iface", "sleep", "mock_utmi", "ref";
+ 	interconnects = <&snoc MASTER_USB3 &bimc SLAVE_EBI_CH0>,
+ 			<&bimc MASTER_AMPSS_M0 &bimc SLAVE_EBI_CH0>;
+ 	interconnect-names = "usb-ddr", "apps-usb";

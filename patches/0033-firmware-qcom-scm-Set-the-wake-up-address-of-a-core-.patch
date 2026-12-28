@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 03:18:46 -0600
+Subject: [PATCH] firmware: qcom: scm: Set the wake-up address of a core
+ without PSCI
+
+The secure firmware of the MSM8994 has no PSCI. A core that is switched off
+while idle comes back through it, and the older call for the address to go on
+at only knows chips with one cluster. Add the call that takes a mask of cores
+and clusters, and one that asks for a core to be switched off.
+---
+ drivers/firmware/qcom/qcom_scm.c       | 51 +++++++++++++++++++-------
+ include/linux/firmware/qcom/qcom_scm.h |  2 +
+ 2 files changed, 39 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/firmware/qcom/qcom_scm.c b/drivers/firmware/qcom/qcom_scm.c
+index 163b7187f..744bbc756 100644
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -474,18 +474,8 @@ int qcom_scm_set_cold_boot_addr(void *entry)
+ }
+ EXPORT_SYMBOL_GPL(qcom_scm_set_cold_boot_addr);
+ 
+-/**
+- * qcom_scm_set_cold_boot_addr_mc() - Set the cold boot address of 64-bit cpus
+- * @entry: Physical address of the entry point
+- * @aff0: Bit mask of the cpus, by affinity level 0
+- * @aff1: Bit mask of the clusters, by affinity level 1
+- * @aff2: Bit mask by affinity level 2
+- *
+- * Unlike qcom_scm_set_cold_boot_addr(), this tells the firmware to enter the
+- * kernel in 64-bit mode, and reports a refusal instead of using the old call.
+- */
+-int qcom_scm_set_cold_boot_addr_mc(phys_addr_t entry, u32 aff0, u32 aff1,
+-				   u32 aff2)
++static int qcom_scm_set_boot_addr_aarch64(phys_addr_t entry, u32 aff0, u32 aff1,
++					  u32 aff2, unsigned int flags)
+ {
+ 	struct qcom_scm_desc desc = {
+ 		.svc = QCOM_SCM_SVC_BOOT,
+@@ -494,8 +484,7 @@ int qcom_scm_set_cold_boot_addr_mc(phys_addr_t entry, u32 aff0, u32 aff1,
+ 		.arginfo = QCOM_SCM_ARGS(6),
+ 		.args = {
+ 			entry, aff0, aff1, aff2, ~0ULL,
+-			QCOM_SCM_BOOT_MC_FLAG_AARCH64 |
+-			QCOM_SCM_BOOT_MC_FLAG_COLDBOOT,
++			QCOM_SCM_BOOT_MC_FLAG_AARCH64 | flags,
+ 		},
+ 	};
+ 
+@@ -505,8 +494,42 @@ int qcom_scm_set_cold_boot_addr_mc(phys_addr_t entry, u32 aff0, u32 aff1,
+ 
+ 	return qcom_scm_call(__scm->dev, &desc, NULL);
+ }
++
++/**
++ * qcom_scm_set_cold_boot_addr_mc() - Set the cold boot address of 64-bit cpus
++ * @entry: Physical address of the entry point
++ * @aff0: Bit mask of the cpus, by affinity level 0
++ * @aff1: Bit mask of the clusters, by affinity level 1
++ * @aff2: Bit mask by affinity level 2
++ *
++ * Unlike qcom_scm_set_cold_boot_addr(), this tells the firmware to enter the
++ * kernel in 64-bit mode, and reports a refusal instead of using the old call.
++ */
++int qcom_scm_set_cold_boot_addr_mc(phys_addr_t entry, u32 aff0, u32 aff1,
++				   u32 aff2)
++{
++	return qcom_scm_set_boot_addr_aarch64(entry, aff0, aff1, aff2,
++					      QCOM_SCM_BOOT_MC_FLAG_COLDBOOT);
++}
+ EXPORT_SYMBOL_GPL(qcom_scm_set_cold_boot_addr_mc);
+ 
++/**
++ * qcom_scm_set_warm_boot_addr_mc() - Set the address at which 64-bit cpus go on
++ * @entry: Physical address of the entry point
++ * @aff0: Bitmap of the cores, by affinity level 0
++ * @aff1: Bitmap of the clusters, by affinity level 1
++ * @aff2: Bitmap by affinity level 2
++ *
++ * For cores that come back from qcom_scm_cpu_power_down().
++ */
++int qcom_scm_set_warm_boot_addr_mc(phys_addr_t entry, u32 aff0, u32 aff1,
++				   u32 aff2)
++{
++	return qcom_scm_set_boot_addr_aarch64(entry, aff0, aff1, aff2,
++					      QCOM_SCM_BOOT_MC_FLAG_WARMBOOT);
++}
++EXPORT_SYMBOL_GPL(qcom_scm_set_warm_boot_addr_mc);
++
+ /**
+  * qcom_scm_cpu_power_down() - Power down the cpu
+  * @flags:	Flags to flush cache
+diff --git a/include/linux/firmware/qcom/qcom_scm.h b/include/linux/firmware/qcom/qcom_scm.h
+index 7205d6f40..176da0e00 100644
+--- a/include/linux/firmware/qcom/qcom_scm.h
++++ b/include/linux/firmware/qcom/qcom_scm.h
+@@ -65,6 +65,8 @@ int qcom_scm_set_cold_boot_addr(void *entry);
+ int qcom_scm_set_cold_boot_addr_mc(phys_addr_t entry, u32 aff0, u32 aff1,
+ 				   u32 aff2);
+ int qcom_scm_set_warm_boot_addr(void *entry);
++int qcom_scm_set_warm_boot_addr_mc(phys_addr_t entry, u32 aff0, u32 aff1,
++				   u32 aff2);
+ void qcom_scm_cpu_power_down(u32 flags);
+ 
+ int qcom_scm_io_readl(phys_addr_t addr, unsigned int *val);

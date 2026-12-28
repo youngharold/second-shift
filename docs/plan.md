@@ -3,11 +3,12 @@ One step at a time. Each step ends with a measurement, see [results](results.md)
 
 1. **Start.** Done.
 2. **Four cores, heat sensors, speed control.** Done.
-3. **Battery.** Reading works. Charging is still left to what the phone's start code has set up. A charge limit comes later, because the battery is old and always plugged in.
+3. **Battery.** Done: it is read, and at work it is kept between 45 and 62 %. All limits stay as the phone's start code sets them, charging can only be made less.
 4. **Wi-Fi and the job.** Done: the phone watches machines and websites.
-5. **Power.** Measure it on battery. Then switch off clocks and power domains that nobody uses, let idle cores sleep deeper, and measure again.
+5. **Power.** A third less so far. Next: let the four cores together switch off what they share, then the main clock.
 6. **Staying.** Start by itself from the phone's storage, so that it survives a restart without a computer.
-7. **Later.** A board for community messages that need an answer, and tests of real web pages on slow hardware.
+7. **Nightlight.** The own small system runs. Next: touch, and brightness that follows the light in the room.
+8. **Later.** A board for community messages that need an answer, and tests of real web pages on slow hardware.
 
 ## Rules for the hardware
 - Voltages come from the phone's own original files, never from a similar phone.

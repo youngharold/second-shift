@@ -1,6 +1,50 @@
 # Results
 Measured on one phone: Nexus 6P, model H1511, 64 GB ("Angler VN2"), bootloader angler-03.84.
 
+## December 28, 2026, later: power
+Measured at the battery while the charger is told to ignore the cable, so nobody has to pull it. `draw` does this. Each value is the mean of ten or more seconds, on one phone.
+
+| Idle, screen off, no Wi-Fi | Power |
+| --- | --- |
+| Before | 1204 mW |
+| Memory and buses follow the work, speed comes down after a burst, unused clocks and the big cores' supply off | 898 mW |
+| Idle cores at a voltage that just keeps their contents | 847 mW |
+| Idle cores switched off | 815 mW |
+
+At work, with Wi-Fi, the screen on and 37 machines and websites to look at, it now uses 1289 mW. That was not measured before the changes.
+
+| Four cores busy, before these changes | Power | SHA-256 per joule |
+| --- | --- | --- |
+| 384 MHz | 1613 mW | 22.0 MB |
+| 768 MHz | 2000 mW | 36.9 MB |
+| 1555 MHz | 3737 mW | 40.3 MB |
+
+So working fast and then sleeping is cheaper than working slowly.
+
+| Can the sleep be trusted? | Result |
+| --- | --- |
+| Eight workers that sleep for random short times and check a sum after each, 40 s | 2687 sums, 0 wrong |
+| Light deep sleep in that time | 70280 times |
+| Cores switched off in that time | 788 times |
+| The same again with the final kernel, 30 s | 2072 sums, 0 wrong |
+| Four fresh starts with it in a row | all four cores each time |
+
+`sleep-test` repeats this.
+
+### What kept it awake
+- The display driver asked for 6400 MB/s of memory speed when it was loaded, and never gave that back. With the screen off, the memory still ran at 800 MHz.
+- After a burst of work the speed governor is not asked again when all cores go idle. Speed, voltage and memory stayed up. Waking each core once, a tenth of a second later, is enough.
+- The battery gauge lets others in once per measuring cycle, up to 1.5 s apart. The driver asked three times per reading and looked every millisecond or two.
+- The bootloader leaves the supply of the four big cores on.
+
+### Nightlight, the first starts of an own system
+| Test | Result |
+| --- | --- |
+| First start | ran for its 20 s, 20 pictures, then back to the start menu |
+| Second start | 12 pictures drawn, 12 reached the panel |
+| Awake | 2.7 % and 3.5 % of the time |
+| Its log | found by the next Linux in the memory that survives a restart |
+
 ## December 28, 2026: speed, heat, battery, Wi-Fi and the first job
 | Test | Before | Now |
 | --- | --- | --- |
@@ -47,8 +91,6 @@ It takes two watchdogs. The counter of the one in the chip stands still while al
 
 `tools/work-test.sh` repeats these.
 
-**Power is not measured yet.** On the USB cable the battery is at rest and the gauge shows nothing. `battery-test` waits until the cable is out and then measures for three minutes.
-
 ## December 28, 2026: first start
 | Test | Result |
 | --- | --- |
@@ -64,10 +106,9 @@ It takes two watchdogs. The counter of the one in the chip stands still while al
 | Crash on purpose | Back in the fastboot menu after 15 s, crash log kept |
 
 ## Known problems
-- A core that has been started cannot be switched off again.
-- Clocks and power domains that nobody uses stay on, and idle cores do not sleep deeply. This is not as efficient as it can be.
+- A core switches itself off when idle, but cannot be taken out of service.
+- The cores sleep one by one. The part of the chip they share, its main supplies and the main clock stay on, and that is most of the 0.8 W that is left.
 - One I2C bus misses its DMA channel. It works without it.
-- The battery gauge never says "charging". Level, voltage and heat are right. The current has only been seen at rest so far.
 - An answer of the battery gauge can take more than a second.
 
 ## Solved

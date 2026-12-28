@@ -14,7 +14,7 @@ cp "$here/initramfs/report" "$here/initramfs/wake-core" "$here/initramfs/screen"
     "$here/initramfs/wifi-start" "$here/initramfs/wifi-hook" "$r/bin/"
 mkdir -p "$r/etc"; ln -s /tmp/resolv.conf "$r/etc/resolv.conf"
 cp "$here/initramfs/setup" "$here/initramfs/usb-shell" "$here/initramfs/status-screen" "$here/initramfs/go-to-work" \
-    "$here/initramfs/battery-test" "$here/initramfs/draw" "$here/initramfs/job-wifi" "$here/initramfs/job-watch" "$here/initramfs/keep-log" "$r/bin/"
+    "$here/initramfs/battery-test" "$here/initramfs/draw" "$here/initramfs/sleep-test" "$here/initramfs/job-wifi" "$here/initramfs/job-watch" "$here/initramfs/keep-log" "$r/bin/"
 # The watcher is optional: tools/build-watcher.sh makes it
 if [ -s "$here/out/watcher" ]; then
     cp "$here/out/watcher" "$r/bin/"
@@ -42,7 +42,7 @@ gzip -9nc "$k/Image" >"$w/kernel"
 cat "$k/angler.dtb" >>"$w/kernel"
 
 cmd="console=tty0 fbcon=font:TER16x32 rdinit=/init panic=10 reboot=warm maxcpus=1"
-cmd="$cmd clk_ignore_unused pd_ignore_unused loglevel=7 deferred_probe_timeout=8 msm.separate_gpu_kms=1"
+cmd="$cmd fw_devlink.sync_state=timeout loglevel=7 deferred_probe_timeout=8 msm.separate_gpu_kms=1"
 # The Wi-Fi chip must not change access points by itself: wifi does that, with new keys
 cmd="$cmd brcmfmac.roamoff=1"
 mkbootimg --header_version 0 --pagesize 4096 --base 0 --kernel_offset 0x8000 \

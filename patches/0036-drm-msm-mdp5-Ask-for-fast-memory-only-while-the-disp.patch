@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 03:18:47 -0600
+Subject: [PATCH] drm/msm/mdp5: Ask for fast memory only while the display is
+ on
+
+The driver asked for 6400 MB/s when it was probed and never took that back, so
+the memory ran near its highest speed on a phone whose screen was off. Tie the
+request to runtime PM, and size it for the mode that is set.
+---
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c |  6 ++++
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c  | 34 +++++++++++++++++------
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h  |  5 ++++
+ 3 files changed, 36 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+index f1e87c8e8..abafa9929 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+@@ -27,6 +27,7 @@ struct mdp5_crtc {
+ 	struct drm_crtc base;
+ 	int id;
+ 	bool enabled;
++	int mem_bw;	/* MB/s, while enabled */
+ 
+ 	spinlock_t lm_lock;     /* protect REG_MDP5_LM_* registers */
+ 
+@@ -505,6 +506,7 @@ static void mdp5_crtc_atomic_disable(struct drm_crtc *crtc,
+ 		mdp_irq_unregister(&mdp5_kms->base, &mdp5_crtc->pp_done);
+ 
+ 	mdp_irq_unregister(&mdp5_kms->base, &mdp5_crtc->err);
++	mdp5_need_bandwidth(mdp5_kms, -mdp5_crtc->mem_bw);
+ 	pm_runtime_put_sync(dev);
+ 
+ 	if (crtc->state->event && !crtc->state->active) {
+@@ -545,6 +547,10 @@ static void mdp5_crtc_atomic_enable(struct drm_crtc *crtc,
+ 
+ 	pm_runtime_get_sync(dev);
+ 
++	/* One layer over the whole screen, and the same again to be on the safe side */
++	mdp5_crtc->mem_bw = crtc->state->adjusted_mode.clock * 4 / 1000 * 2;
++	mdp5_need_bandwidth(mdp5_kms, mdp5_crtc->mem_bw);
++
+ 	if (mdp5_crtc->lm_cursor_enabled) {
+ 		/*
+ 		 * Restore LM cursor state, as it might have been lost
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+index 6b3b0e5e7..06362a7d3 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+@@ -233,6 +233,22 @@ static const struct mdp_kms_funcs kms_funcs = {
+ 	.set_irqmask         = mdp5_set_irqmask,
+ };
+ 
++/* Fast memory costs power, so ask for it only while the display is on */
++static void mdp5_vote_bandwidth(struct mdp5_kms *mdp5_kms, bool on)
++{
++	unsigned int mbps = min(READ_ONCE(mdp5_kms->mem_bw) ?: 6400, 6400);
++
++	for (int i = 0; i < ARRAY_SIZE(mdp5_kms->mem_path); i++)
++		icc_set_bw(mdp5_kms->mem_path[i], 0, on ? MBps_to_icc(mbps) : 0);
++}
++
++/* A display was switched on (or off, then negative) that needs this much */
++void mdp5_need_bandwidth(struct mdp5_kms *mdp5_kms, int mbps)
++{
++	WRITE_ONCE(mdp5_kms->mem_bw, max_t(int, 0, mdp5_kms->mem_bw + mbps));
++	mdp5_vote_bandwidth(mdp5_kms, true);
++}
++
+ static int mdp5_disable(struct mdp5_kms *mdp5_kms)
+ {
+ 	DBG("");
+@@ -792,7 +808,7 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
+ 	return ret;
+ }
+ 
+-static int mdp5_setup_interconnect(struct platform_device *pdev)
++static int mdp5_setup_interconnect(struct platform_device *pdev, struct mdp5_kms *mdp5_kms)
+ {
+ 	struct icc_path *path0 = msm_icc_get(&pdev->dev, "mdp0-mem");
+ 	struct icc_path *path1 = msm_icc_get(&pdev->dev, "mdp1-mem");
+@@ -812,12 +828,9 @@ static int mdp5_setup_interconnect(struct platform_device *pdev)
+ 		return 0;
+ 	}
+ 
+-	icc_set_bw(path0, 0, MBps_to_icc(6400));
+-
+-	if (!IS_ERR_OR_NULL(path1))
+-		icc_set_bw(path1, 0, MBps_to_icc(6400));
+-	if (!IS_ERR_OR_NULL(path_rot))
+-		icc_set_bw(path_rot, 0, MBps_to_icc(6400));
++	mdp5_kms->mem_path[0] = path0;
++	mdp5_kms->mem_path[1] = IS_ERR(path1) ? NULL : path1;
++	mdp5_kms->mem_path[2] = IS_ERR(path_rot) ? NULL : path_rot;
+ 
+ 	return 0;
+ }
+@@ -836,7 +849,7 @@ static int mdp5_dev_probe(struct platform_device *pdev)
+ 	if (!mdp5_kms)
+ 		return -ENOMEM;
+ 
+-	ret = mdp5_setup_interconnect(pdev);
++	ret = mdp5_setup_interconnect(pdev, mdp5_kms);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -890,7 +903,9 @@ static __maybe_unused int mdp5_runtime_suspend(struct device *dev)
+ 
+ 	DBG("");
+ 
+-	return mdp5_disable(mdp5_kms);
++	mdp5_disable(mdp5_kms);
++	mdp5_vote_bandwidth(mdp5_kms, false);
++	return 0;
+ }
+ 
+ static __maybe_unused int mdp5_runtime_resume(struct device *dev)
+@@ -901,6 +916,7 @@ static __maybe_unused int mdp5_runtime_resume(struct device *dev)
+ 
+ 	DBG("");
+ 
++	mdp5_vote_bandwidth(mdp5_kms, true);
+ 	return mdp5_enable(mdp5_kms);
+ }
+ 
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
+index 50fc478cd..266e44396 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
+@@ -22,6 +22,10 @@ struct mdp5_kms {
+ 
+ 	struct drm_device *dev;
+ 
++	/* What the display reads from memory, in MB/s. 0: nobody has said yet */
++	struct icc_path *mem_path[3];
++	unsigned int mem_bw;
++
+ 	struct platform_device *pdev;
+ 
+ 	unsigned num_hwpipes;
+@@ -268,6 +272,7 @@ void mdp5_irq_preinstall(struct msm_kms *kms);
+ int mdp5_irq_postinstall(struct msm_kms *kms);
+ void mdp5_irq_uninstall(struct msm_kms *kms);
+ irqreturn_t mdp5_irq(struct msm_kms *kms);
++void mdp5_need_bandwidth(struct mdp5_kms *mdp5_kms, int mbps);
+ int mdp5_enable_vblank(struct msm_kms *kms, struct drm_crtc *crtc);
+ void mdp5_disable_vblank(struct msm_kms *kms, struct drm_crtc *crtc);
+ int mdp5_irq_domain_init(struct mdp5_kms *mdp5_kms);

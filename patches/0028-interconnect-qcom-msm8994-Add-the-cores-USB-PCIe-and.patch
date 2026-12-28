@@ -1,0 +1,228 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 02:19:59 -0600
+Subject: [PATCH] interconnect: qcom: msm8994: Add the cores, USB, PCIe and
+ three more buses
+
+Until a driver asks for less, every bus and the memory run at their highest
+speed. Only the display had a path so far. Add the paths of the cores, USB and
+PCIe, and the two buses to the registers and slow peripherals, which are fine
+at their lowest speed.
+---
+ drivers/interconnect/qcom/msm8994.c           | 143 ++++++++++++++++++
+ .../dt-bindings/interconnect/qcom,msm8994.h   |  13 ++
+ 2 files changed, 156 insertions(+)
+
+diff --git a/drivers/interconnect/qcom/msm8994.c b/drivers/interconnect/qcom/msm8994.c
+index 180723c22..cd1226183 100644
+--- a/drivers/interconnect/qcom/msm8994.c
++++ b/drivers/interconnect/qcom/msm8994.c
+@@ -13,6 +13,13 @@ enum {
+ 	MSM8994_SLAVE_MNOC_BIMC,
+ 	MSM8994_MASTER_MNOC_BIMC,
+ 	MSM8994_SLAVE_EBI_CH0,
++	MSM8994_MASTER_AMPSS_M0,
++	MSM8994_MASTER_SNOC_BIMC,
++	MSM8994_MASTER_USB3,
++	MSM8994_MASTER_PCIE_1,
++	MSM8994_SLAVE_SNOC_BIMC,
++	MSM8994_SLAVE_CNOC_CFG,
++	MSM8994_MASTER_BLSP,
+ };
+ 
+ /* The display ports share one MNOC-to-BIMC bridge. The firmware leaves
+@@ -69,6 +76,34 @@ static struct qcom_icc_node mas_mnoc_bimc = {
+ 	.num_links = ARRAY_SIZE(mas_mnoc_bimc_links),
+ };
+ 
++static const u16 mas_apps_proc_links[] = { MSM8994_SLAVE_EBI_CH0 };
++
++static struct qcom_icc_node mas_apps_proc = {
++	.name = "mas_apps_proc",
++	.id = MSM8994_MASTER_AMPSS_M0,
++	.buswidth = 8,
++	.mas_rpm_id = -1,
++	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
++	.links = mas_apps_proc_links,
++	.num_links = ARRAY_SIZE(mas_apps_proc_links),
++};
++
++static const u16 mas_snoc_bimc_links[] = { MSM8994_SLAVE_EBI_CH0 };
++
++static struct qcom_icc_node mas_snoc_bimc = {
++	.name = "mas_snoc_bimc",
++	.id = MSM8994_MASTER_SNOC_BIMC,
++	.buswidth = 8,
++	.mas_rpm_id = -1,
++	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
++	.links = mas_snoc_bimc_links,
++	.num_links = ARRAY_SIZE(mas_snoc_bimc_links),
++};
++
+ static struct qcom_icc_node slv_ebi = {
+ 	.name = "slv_ebi",
+ 	.id = MSM8994_SLAVE_EBI_CH0,
+@@ -77,6 +112,65 @@ static struct qcom_icc_node slv_ebi = {
+ 	.slv_rpm_id = 0,
+ };
+ 
++/* USB and PCIe reach the memory through the system bus */
++static const u16 mas_usb3_links[] = { MSM8994_SLAVE_SNOC_BIMC };
++
++static struct qcom_icc_node mas_usb3 = {
++	.name = "mas_usb3",
++	.id = MSM8994_MASTER_USB3,
++	.buswidth = 8,
++	.mas_rpm_id = -1,
++	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
++	.links = mas_usb3_links,
++	.num_links = ARRAY_SIZE(mas_usb3_links),
++};
++
++static const u16 mas_pcie_1_links[] = { MSM8994_SLAVE_SNOC_BIMC };
++
++static struct qcom_icc_node mas_pcie_1 = {
++	.name = "mas_pcie_1",
++	.id = MSM8994_MASTER_PCIE_1,
++	.buswidth = 8,
++	.mas_rpm_id = -1,
++	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
++	.links = mas_pcie_1_links,
++	.num_links = ARRAY_SIZE(mas_pcie_1_links),
++};
++
++static const u16 slv_snoc_bimc_links[] = { MSM8994_MASTER_SNOC_BIMC };
++
++static struct qcom_icc_node slv_snoc_bimc = {
++	.name = "slv_snoc_bimc",
++	.id = MSM8994_SLAVE_SNOC_BIMC,
++	.buswidth = 8,
++	.mas_rpm_id = -1,
++	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
++	.links = slv_snoc_bimc_links,
++	.num_links = ARRAY_SIZE(slv_snoc_bimc_links),
++};
++
++static struct qcom_icc_node slv_cnoc_cfg = {
++	.name = "slv_cnoc_cfg",
++	.id = MSM8994_SLAVE_CNOC_CFG,
++	.buswidth = 8,
++	.mas_rpm_id = -1,
++	.slv_rpm_id = -1,
++};
++
++static struct qcom_icc_node mas_blsp = {
++	.name = "mas_blsp",
++	.id = MSM8994_MASTER_BLSP,
++	.buswidth = 4,
++	.mas_rpm_id = -1,
++	.slv_rpm_id = -1,
++};
++
+ static struct qcom_icc_node * const mnoc_nodes[] = {
+ 	[MASTER_MDP_PORT0] = &mas_mdp_p0,
+ 	[MASTER_MDP_PORT1] = &mas_mdp_p1,
+@@ -92,6 +186,8 @@ static const struct qcom_icc_desc msm8994_mnoc = {
+ static struct qcom_icc_node * const bimc_nodes[] = {
+ 	[MASTER_MNOC_BIMC] = &mas_mnoc_bimc,
+ 	[SLAVE_EBI_CH0] = &slv_ebi,
++	[MASTER_AMPSS_M0] = &mas_apps_proc,
++	[MASTER_SNOC_BIMC] = &mas_snoc_bimc,
+ };
+ 
+ static const struct qcom_icc_desc msm8994_bimc = {
+@@ -101,9 +197,56 @@ static const struct qcom_icc_desc msm8994_bimc = {
+ 	.bus_clk_desc = &bimc_clk,
+ };
+ 
++static struct qcom_icc_node * const snoc_nodes[] = {
++	[MASTER_USB3] = &mas_usb3,
++	[MASTER_PCIE_1] = &mas_pcie_1,
++	[SLAVE_SNOC_BIMC] = &slv_snoc_bimc,
++};
++
++/* The processor reaches all registers through this one, so it never stops */
++static const struct qcom_icc_desc msm8994_snoc = {
++	.type = QCOM_ICC_NOC,
++	.nodes = snoc_nodes,
++	.num_nodes = ARRAY_SIZE(snoc_nodes),
++	.bus_clk_desc = &bus_1_clk,
++	.keep_alive = true,
++};
++
++/*
++ * The bus to the registers and the one for slow peripherals. The RPM runs both
++ * at their highest speed until somebody asks for less. They do well with the
++ * lowest one, so there is no consumer for them.
++ */
++static struct qcom_icc_node * const cnoc_nodes[] = {
++	[SLAVE_CNOC_CFG] = &slv_cnoc_cfg,
++};
++
++static const struct qcom_icc_desc msm8994_cnoc = {
++	.type = QCOM_ICC_NOC,
++	.nodes = cnoc_nodes,
++	.num_nodes = ARRAY_SIZE(cnoc_nodes),
++	.bus_clk_desc = &bus_2_clk,
++	.keep_alive = true,
++};
++
++static struct qcom_icc_node * const pnoc_nodes[] = {
++	[MASTER_BLSP] = &mas_blsp,
++};
++
++static const struct qcom_icc_desc msm8994_pnoc = {
++	.type = QCOM_ICC_NOC,
++	.nodes = pnoc_nodes,
++	.num_nodes = ARRAY_SIZE(pnoc_nodes),
++	.bus_clk_desc = &bus_0_clk,
++	.keep_alive = true,
++};
++
+ static const struct of_device_id msm8994_noc_match[] = {
+ 	{ .compatible = "qcom,msm8994-bimc", .data = &msm8994_bimc },
+ 	{ .compatible = "qcom,msm8994-mnoc", .data = &msm8994_mnoc },
++	{ .compatible = "qcom,msm8994-snoc", .data = &msm8994_snoc },
++	{ .compatible = "qcom,msm8994-cnoc", .data = &msm8994_cnoc },
++	{ .compatible = "qcom,msm8994-pnoc", .data = &msm8994_pnoc },
+ 	{}
+ };
+ MODULE_DEVICE_TABLE(of, msm8994_noc_match);
+diff --git a/include/dt-bindings/interconnect/qcom,msm8994.h b/include/dt-bindings/interconnect/qcom,msm8994.h
+index 0be257f68..c257a3af7 100644
+--- a/include/dt-bindings/interconnect/qcom,msm8994.h
++++ b/include/dt-bindings/interconnect/qcom,msm8994.h
+@@ -5,10 +5,23 @@
+ /* BIMC */
+ #define MASTER_MNOC_BIMC	0
+ #define SLAVE_EBI_CH0		1
++#define MASTER_AMPSS_M0		2
++#define MASTER_SNOC_BIMC	3
+ 
+ /* MNOC */
+ #define MASTER_MDP_PORT0	0
+ #define MASTER_MDP_PORT1	1
+ #define SLAVE_MNOC_BIMC		2
+ 
++/* SNOC */
++#define MASTER_USB3		0
++#define MASTER_PCIE_1		1
++#define SLAVE_SNOC_BIMC		2
++
++/* CNOC */
++#define SLAVE_CNOC_CFG		0
++
++/* PNOC */
++#define MASTER_BLSP		0
++
+ #endif
