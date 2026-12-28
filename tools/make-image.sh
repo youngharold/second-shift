@@ -28,6 +28,7 @@ gcc -Os -Wall -static -nostdlib -ffreestanding -fno-stack-protector -Wl,--build-
 gcc -O2 -Wall -static -s -o "$r/bin/caretaker" "$here/initramfs/caretaker.c"
 gcc -O2 -Wall -static -s -o "$r/bin/mhz" "$here/initramfs/mhz.c"
 gcc -O2 -Wall -static -s -o "$r/bin/wifi" "$here/initramfs/wifi.c"
+gcc -O2 -Wall -static -s -o "$r/bin/tilt" "$here/initramfs/tilt.c"
 cp "$k"/*.ko "$r/lib/"
 chmod 755 "$r/init" "$r/bin/"*
 (cd "$r" && find . | LC_ALL=C sort | cpio --quiet -o -H newc -R 0:0) | gzip -9n >"$w/ramdisk"
