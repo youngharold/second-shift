@@ -11,7 +11,9 @@ until [ -e /tmp/at-work ] && [ ! -e /tmp/too-hot ]; do sleep 10; done
 touch /tmp/watch/alive
 # With storage of its own, it still knows after a restart what has happened
 keep=""; grep -q ' /data ' /proc/mounts && keep="-keep /data/notes.json"
-{ watcher -config /tmp/watch.json -set-clock -notify /tmp/notify.url -screen /dev/tty1 -dir /tmp/watch $keep 2>&1; echo "watcher ended"; } | keep-log /tmp/watch.log &
+# The start screen shows the board, too, when there is one
+screen="-screen /dev/tty1"; [ -x /bin/start ] && [ -s /tmp/start.json ] && [ ! -e /tmp/no-start ] && screen=""
+{ watcher -config /tmp/watch.json -set-clock -notify /tmp/notify.url $screen -dir /tmp/watch $keep 2>&1; echo "watcher ended"; } | keep-log /tmp/watch.log &
 old=0
 while sleep 30; do
     pidof watcher >/dev/null || exit 1

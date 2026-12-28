@@ -336,8 +336,9 @@ static struct service {
 	{ "/bin/setup", 0, 0, 0, 0 },
 	{ "/bin/usb-shell", 1, 0, 0, 0 },
 	{ "/bin/status-screen", 1, 0, 0, 0 },
-	{ "/bin/job-wifi", 1, 1, 0, 0 },	/* these two wait for go-to-work */
+	{ "/bin/job-wifi", 1, 1, 0, 0 },	/* these three wait for go-to-work */
 	{ "/bin/job-watch", 1, 1, 0, 0 },
+	{ "/bin/job-start", 1, 1, 0, 0 },
 };
 #define N_SERVICES (int)(sizeof(services) / sizeof(services[0]))
 

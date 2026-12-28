@@ -2,7 +2,7 @@
 # The first script. The system runs from memory. Only at-home opens the phone's
 # storage, and only when tools/install.sh has put the system there. All the work
 # is done by what follows: caretaker starts and watches setup, usb-shell,
-# status-screen and the two jobs.
+# status-screen and the three jobs.
 /bin/busybox --install -s /bin
 export PATH=/bin
 mount -t proc proc /proc

@@ -14,13 +14,15 @@ cp "$here/initramfs/report" "$here/initramfs/wake-core" "$here/initramfs/screen"
     "$here/initramfs/wifi-start" "$here/initramfs/wifi-hook" "$r/bin/"
 mkdir -p "$r/etc"; ln -s /tmp/resolv.conf "$r/etc/resolv.conf"
 cp "$here/initramfs/setup" "$here/initramfs/usb-shell" "$here/initramfs/status-screen" "$here/initramfs/go-to-work" \
-    "$here/initramfs/battery-test" "$here/initramfs/draw" "$here/initramfs/sleep-test" "$here/initramfs/cache-test" "$here/initramfs/nap" "$here/initramfs/job-wifi" "$here/initramfs/job-watch" "$here/initramfs/keep-log" \
+    "$here/initramfs/battery-test" "$here/initramfs/draw" "$here/initramfs/sleep-test" "$here/initramfs/cache-test" "$here/initramfs/nap" "$here/initramfs/job-wifi" "$here/initramfs/job-watch" "$here/initramfs/job-start" "$here/initramfs/keep-log" \
     "$here/initramfs/storage" "$here/initramfs/at-home" "$here/initramfs/rest" "$r/bin/"
 # The watcher is optional: tools/build-watcher.sh makes it
 if [ -s "$here/out/watcher" ]; then
     cp "$here/out/watcher" "$r/bin/"
     mkdir -p "$r/etc/ssl"; cp "$here/out/cert.pem" "$r/etc/ssl/cert.pem"
 fi
+# The start screen is optional, too: it comes from the BytesOS repository
+[ -s "$here/out/start" ] && cp "$here/out/start" "$r/bin/"
 gcc -Os -Wall -static -nostdlib -ffreestanding -fno-stack-protector -Wl,--build-id=none,-z,noseparate-code -s \
     -o "$r/bin/to-menu" "$here/initramfs/to-menu.c"
 gcc -O2 -Wall -static -s -o "$r/bin/caretaker" "$here/initramfs/caretaker.c"

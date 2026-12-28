@@ -48,7 +48,7 @@ touch /tmp/at-home
 say "start $total from the phone's own storage"
 
 umask 077
-for f in wifi.key watch.json notify.url; do
+for f in wifi.key watch.json notify.url start.json; do
     [ -s "/data/settings/$f" ] && cp "/data/settings/$f" "/tmp/$f"
 done
 umask 022

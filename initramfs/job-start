@@ -1,0 +1,21 @@
+#!/bin/sh
+# Runs the start screen of BytesOS. Started and kept alive by caretaker.
+#
+# Looking after things must not depend on it: when it ends three times, each
+# within five minutes, the watcher draws its own board again.
+export PATH=/bin
+until [ -e /tmp/at-work ] && [ ! -e /tmp/too-hot ]; do sleep 10; done
+[ -x /bin/start ] && [ -s /tmp/start.json ] && [ ! -e /tmp/no-start ] || exec sleep 86400
+# The driver takes the screen over from the bootloader
+i=0
+until [ -d /sys/module/panel_samsung_s6e3ha3_angler ] && [ -e /sys/class/graphics/fb0 ] || [ $i -ge 60 ]; do sleep 1; i=$((i + 1)); done
+sleep 1
+up() { cut -d. -f1 /proc/uptime; }
+from=$(up)
+{ start -config /tmp/start.json 2>&1; echo "the start screen ended"; } | keep-log /tmp/start.log
+n=$(cat /tmp/start-ends 2>/dev/null || echo 0)
+[ $(($(up) - from)) -lt 300 ] && n=$((n + 1)) || n=1
+echo $n >/tmp/start-ends
+[ $n -ge 3 ] || exit 1
+touch /tmp/no-start
+killall watcher
