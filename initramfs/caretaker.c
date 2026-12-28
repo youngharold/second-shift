@@ -3,11 +3,13 @@
  * caretaker   the first program on the phone (PID 1)
  *
  * It starts everything else and starts it again when it ends. It looks after
- * the battery, and it feeds two watchdogs: when the kernel or this program
- * hangs, the phone restarts by itself within half a minute. The one in the
- * hardware catches a kernel that spins. Its counter stands still while all
- * cores sleep, so the kernel's own one is there for everything quiet. That one
- * also counts while the whole phone sleeps (see nap), so it waits 90 seconds.
+ * the battery, and it feeds three watchdogs: when the kernel or this program
+ * hangs, the phone restarts by itself. The one in the processor chip catches a
+ * kernel that spins, after 30 seconds. Its counter stands still while all cores
+ * sleep, so the kernel's own one is there for everything quiet. That one also
+ * counts while the whole phone sleeps (see nap), so it waits 90 seconds. The
+ * third is in the power chip and has a clock of its own. It notices after two
+ * minutes when the whole processor chip has stopped.
  *
  * Rules, all of them checked here and nowhere else:
  *  - battery at 48 degrees or more, twice in a row: back to Android, which
@@ -105,16 +107,47 @@ static void say(const char *fmt, ...)
 	}
 }
 
-static int dog[2] = { -1, -1 };
+static struct {
+	const char *who;	/* how it introduces itself */
+	int seconds, f;
+} dogs[] = {
+	{ "Software", 90, -1 },
+	{ "QCOM PM8916", 120, -1 },
+	{ "", 30, -1 },		/* any other one is in the processor chip */
+};
+#define N_DOGS (int)(sizeof(dogs) / sizeof(dogs[0]))
+
+static void wake_dogs(void)
+{
+	for (int i = 0; i < N_DOGS; i++) {
+		struct watchdog_info w = { 0 };
+		char name[] = "/dev/watchdog0";
+		int k = 0, f;
+
+		name[13] += i;
+		f = open(name, O_WRONLY | O_CLOEXEC);
+		if (f < 0) {
+			say("no watchdog %d", i);
+			continue;
+		}
+		ioctl(f, WDIOC_GETSUPPORT, &w);
+		while (k < N_DOGS - 1 && strncmp((char *)w.identity, dogs[k].who, strlen(dogs[k].who)))
+			k++;
+		dogs[k].f = f;
+		if (ioctl(f, WDIOC_SETTIMEOUT, &dogs[k].seconds))
+			say("watchdog %d keeps its own time", i);
+		say("watchdog on, %d s: %.31s", dogs[k].seconds, (char *)w.identity);
+	}
+}
 
 static void feed(void)
 {
-	/* To test the watchdogs: touch /tmp/no-food0 or /tmp/no-food1 */
-	for (int i = 0; i < 2; i++) {
+	/* To test the watchdogs: touch /tmp/no-food0 (the kernel's), 1 (power chip) or 2 (processor) */
+	for (int i = 0; i < N_DOGS; i++) {
 		char stop[] = "/tmp/no-food0";
 
 		stop[12] += i;
-		if (dog[i] >= 0 && access(stop, F_OK) && write(dog[i], "k", 1) != 1)
+		if (dogs[i].f >= 0 && access(stop, F_OK) && write(dogs[i].f, "k", 1) != 1)
 			say("watchdog %d does not eat: %s", i, strerror(errno));
 	}
 }
@@ -356,17 +389,7 @@ int main(int argc, char **argv)
 	if (!testing) {
 		int f = open("/sys/module/angler_safe_start/parameters/started", O_WRONLY | O_CLOEXEC);
 
-		for (int i = 0, t; i < 2; i++) {
-			char name[] = "/dev/watchdog0";
-
-			name[13] += i;
-			dog[i] = open(name, O_WRONLY | O_CLOEXEC);
-			t = i ? 90 : 30;
-			if (dog[i] >= 0 && !ioctl(dog[i], WDIOC_SETTIMEOUT, &t))
-				say("watchdog %d on, %d s", i, t);
-			else
-				say("no watchdog %d", i);
-		}
+		wake_dogs();
 		/* The kernel gave us a minute to get here */
 		if (f >= 0 && write(f, "1", 1) == 1)
 			say("started");

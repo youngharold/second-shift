@@ -29,7 +29,7 @@ PY
 }
 case "${3:-all}" in *food*|all)
     menu "$1" && { "$here/phone-boot.sh" "$1" "$2" >/dev/null; sleep 3; }
-    "$here/phone-shell.py" --wait 10 "touch /tmp/stay /tmp/no-food1" >/dev/null
+    "$here/phone-shell.py" --wait 10 "touch /tmp/stay /tmp/no-food0" >/dev/null
     back "hangs quietly after the start" "$1" 60 ;;
 esac
 case "${3:-all}" in *hang*|all)

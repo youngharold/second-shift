@@ -4,7 +4,7 @@ A current Linux kernel for the Google Nexus 6P (`angler`, Snapdragon 810), and a
 
 <img src="docs/screen.png" alt="Sample of the phone's screen: a large clock, the line 1 of 22 has a problem, and a list of machines and websites with a green dot each, one of them red" width="320">
 
-**Status: it runs and it works, on one phone, from memory.** Linux 7.4 with all four small cores, speed control, heat sensors, battery reading, Wi-Fi and the screen. Nothing is written to the phone's storage, so after a restart it is an Android phone again. There is no installer yet.
+**Status: it runs and it works, on one phone, from its own storage.** Linux 7.4 with all four small cores, speed control, heat sensors, battery reading, Wi-Fi and the screen. Switched on or restarted, it goes to work by itself, without a computer. You can also start it from memory first, which writes nothing to the phone. [How to install it, and how to get Android back](docs/install.md).
 
 ## What it does
 | | First start | Now |
@@ -14,10 +14,11 @@ A current Linux kernel for the Google Nexus 6P (`angler`, Snapdragon 810), and a
 | Heat sensors | power chip only | one in each core, slows down at 75 °C |
 | Power when idle, screen off | 1.2 W | 0.8 W |
 | Power at work, with Wi-Fi and the screen on | 1.3 W with the first version | 0.85 W |
-| Power with the whole phone asleep, until its own clock wakes it | not tried | 0.6 W |
+| Power with the whole phone asleep, until its own clock wakes it | not tried | 0.27 W |
 | Battery | not read | read, and at work kept about half full, so that it ages slowly |
 | Wi-Fi | not set up | WPA2, about 200 Mbit/s, comes back by itself |
-| When it hangs | stays that way | back in its start menu within 35 seconds, tested five ways |
+| When it crashes or hangs | stays that way | back at work by itself, about a minute after a crash |
+| After a restart | an Android phone | has looked at all 37 machines and websites after 49 seconds |
 | Its job | none | watches machines and websites |
 
 At work it is idle nearly all the time and needs about 100 MB of memory with the screen on. All measurements are in [docs/results.md](docs/results.md).
@@ -29,7 +30,7 @@ Most of that was found by asking what keeps running when nothing happens. The di
 The four large cores stay off on purpose. They use the most power, and they are the part that fails on many of these phones.
 
 ## The parts
-- **Kernel:** Linux 7.4 with 67 patches, [47 of them here](docs/patches.md).
+- **Kernel:** Linux 7.4 with 72 patches, [52 of them here](docs/patches.md).
 - **[caretaker](initramfs/caretaker.c):** the first program on the phone. It looks after the battery, feeds the watchdog and starts everything else again when it ends.
 - **[wifi](initramfs/wifi.c):** a WPA2 client in one file, about 1100 lines, that uses the kernel's own encryption. It [has a test](tests/wifi-test.c) with a made-up attacker.
 - **[watcher](watcher/):** one Go program without other libraries. It looks at web pages, ports and certificates, waits for three failures in a row before it believes one, and can tell a broken website from a broken internet connection or name server at home. How to set it up: [docs/watcher.md](docs/watcher.md).
@@ -57,7 +58,7 @@ tools/build-watcher.sh  # needs Go 1.25; leave it out for a kernel without the w
 tools/build.sh          # makes out/second-shift.img
 ```
 
-Then follow [docs/first-boot.md](docs/first-boot.md). The image starts from memory and opens a shell over the USB cable. After 30 minutes the phone goes back to its fastboot menu by itself, unless it has been given a job.
+Then follow [docs/first-boot.md](docs/first-boot.md). The image starts from memory and opens a shell over the USB cable. After 30 minutes the phone goes back to its fastboot menu by itself, unless it has been given a job. When that works, [install it](docs/install.md).
 
 On an Apple silicon Mac, [tools/try-vm.swift](tools/try-vm.swift) starts the same kernel in a small virtual machine. That tests the kernel, the test system and its commands, but not the parts that need the phone.
 

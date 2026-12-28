@@ -52,6 +52,8 @@ cmd="$cmd brcmfmac.ps_timeout=400"
 cmd="$cmd pcie_aspm.policy=powersave"
 # A core that hangs while the phone falls asleep or wakes up: the watchdog must see it
 cmd="$cmd qcom_wdt.run_in_suspend=1"
+# The watchdog in the power chip has its own clock. It must see everything else
+cmd="$cmd pm8916_wdt.run_in_suspend=1 pm8916_wdt.warm_reset=1"
 # A mistake in the kernel leaves it half alive. Better start again at once
 cmd="$cmd oops=panic"
 mkbootimg --header_version 0 --pagesize 4096 --base 0 --kernel_offset 0x8000 \

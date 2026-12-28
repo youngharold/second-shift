@@ -1,0 +1,34 @@
+# Installing it
+So far it has been installed on one phone (H1511, "Angler VN2"). Start it from memory first ([first start](first-boot.md)) and let it work for a while.
+
+## What changes on the phone
+| Area | What happens |
+| --- | --- |
+| `boot` | Replaced. Android does not start any more |
+| `userdata` | Erased once. A small file system for settings, notes and crash logs takes its place |
+| Everything else | Not touched. The running system locks all other areas against writing before it opens its own |
+
+The start code stays as it is, so the fastboot menu is always there: hold power and volume down.
+
+**The Wi-Fi key and the list of what it watches then stay on the phone.** Whoever has the phone can read them. The key opens the network, though it is not the password.
+
+## Steps
+1. Get Google's original software for the phone (`angler-opm7.181205.001`) and keep its `boot.img`. That is the way back.
+2. With the phone in its fastboot menu: `tools/install.sh SERIAL out/second-shift.img erase-android-data`. It restarts the phone, reads the area back and compares it.
+3. Give it its settings: `your-password-command | tools/wifi-key.py "Network name" | tools/settings.sh private/watch.json`
+4. `tools/phone-shell.py "reboot -f"`. From now on it goes to work by itself.
+
+A newer version later: `tools/phone-shell.py to-menu`, then `tools/install.sh SERIAL IMAGE`. Settings and notes stay.
+
+## When something goes wrong
+- A crash or a hang starts the system again. The end of its log is kept, for the last eight starts, in `/data/logs`.
+- Three starts in a row that do not lead to ten minutes of work: the fourth ends in the fastboot menu, where a computer can take over.
+- Battery at 48 °C: work, radio, screen and charging stop until it is down to 42 °C, then the phone starts again. At 55 °C it switches off.
+- Battery empty, because the power was gone for long: it switches off.
+
+## Back to Android
+```sh
+fastboot flash boot boot.img
+fastboot format:ext4 userdata
+fastboot reboot
+```

@@ -15,7 +15,7 @@ These steps worked on one phone (H1511, "Angler VN2") on December 28, 2026.
 5. `tools/phone-shell.py dmesg` prints the kernel log. **It contains your phone's serial number and network addresses.** Remove them before you share it.
 
 ## Stop
-- `reboot -f` starts Android again.
+- `reboot -f` starts Android again, or this system, if it has been [installed](install.md).
 - `to-menu` goes to the fastboot menu, without touching the buttons.
 
 ## Good to know

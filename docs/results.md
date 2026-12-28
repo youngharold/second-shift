@@ -1,6 +1,38 @@
 # Results
 Measured on one phone: Nexus 6P, model H1511, 64 GB ("Angler VN2"), bootloader angler-03.84.
 
+## December 28, 2026, night: it stays, and sleeps on half the power
+| Installed on the phone's own storage | Result |
+| --- | --- |
+| Restart, nobody helps | shell after 6 s, page up after 31 s, all 37 machines and websites looked at after 49 s |
+| Kernel crashes at work | page up again after 37 s, crash log kept |
+| Phone hangs while it falls asleep | page up again after 60 s |
+| Three starts in a row that do not get to work | in the fastboot menu, 18 s after the fourth |
+| Plug pulled five times, in a virtual machine | each start counted, notes whole |
+| An area that this project did not make, or a start from memory | not opened, not one byte changed |
+
+Before the installation, the start area was compared with Google's original file. They were the same, so the way back is exact.
+
+| Asleep, picture on before | Power | Main supply |
+| --- | --- | --- |
+| Before | 610 mW | 1035 mV |
+| The display's clocks really go off | 303 mW | 1035 mV |
+| The supply goes down as well | 269 mW (256 to 276) | 920 mV |
+
+- The driver for the display controller in this chip, mdp5, had nothing to do when the system goes to sleep, so its clocks and its claim on fast memory stayed. Its younger sister, dpu, does this right.
+- The driver above it, mdss, switched its clocks off in a way that skips its claim on the main supply.
+- Nobody had told the kernel which voltage the clocks need, so it stayed at the most the bootloader had set. Now each part asks for what the phone's original files say.
+- Awake with a dark screen the main supply is at 920 mV too. That made no difference that could be measured.
+- A sleep that begins with a dark screen still takes about 125 mW more than one that begins with a picture. Not understood yet.
+
+| Hung on purpose while falling asleep (`tools/hang-test.sh`) | Back by itself after |
+| --- | --- |
+| A core spins with its interrupts off | 34 s, by the watchdog in the chip |
+| A driver reads from a part that is switched off | 93 s. The read fails, the program that wanted to sleep dies, and the kernel's own watchdog notices. A fault like this now restarts at once |
+| A driver waits for ever | 92 s, by the kernel's own watchdog |
+
+These tests exist because of an experiment that hung the phone in its sleep and did not come back. The watchdog in the chip was switched off during sleep. Now it stays on.
+
 ## December 28, 2026, evening: the whole phone sleeps
 `nap 20` freezes all programs, sends every device to sleep, switches off the cores and their cache, and lets the clock in the power chip wake the phone after 20 seconds.
 

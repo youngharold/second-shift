@@ -12,7 +12,7 @@ It looks at machines and websites, shows the state on the phone's screen and on 
 your-password-command | tools/wifi-key.py "Network name" | tools/start-shift.sh private/watch.json
 ```
 
-The key and the list live in the phone's memory only. After a restart, repeat steps 4 and 5.
+The key and the list live in the phone's memory only. After a restart, repeat steps 4 and 5. Or [install it](install.md): then they stay on the phone, it starts work by itself, and it still knows after a restart what has happened before.
 
 ## The list
 | Entry | Meaning |
