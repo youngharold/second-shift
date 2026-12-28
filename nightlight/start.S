@@ -62,6 +62,14 @@ start:
 	subs	w3, w3, #4
 	b.hi	3b
 4:	dsb	sy
+	/* All this went past the caches. Drop what they may still hold for these addresses. */
+	ldr	x2, =_head
+	ldr	x3, =_end
+9:	dc	ivac, x2
+	add	x2, x2, #64
+	cmp	x2, x3
+	b.lo	9b
+	dsb	sy
 	ic	iallu
 	dsb	sy
 	isb
@@ -73,6 +81,8 @@ start:
 	b.ne	6f
 	mov	x1, #1 << 31		// 64 bit below
 	msr	hcr_el2, x1
+	mov	x1, #0x33ff		// floating point does not trap
+	msr	cptr_el2, x1
 	mov	x1, #3			// the timers belong to EL1
 	msr	cnthctl_el2, x1
 	msr	cntvoff_el2, xzr
@@ -115,7 +125,7 @@ start:
 
 /* Everything a task owns goes on its own stack, then C code picks the next one */
 	.macro	enter, kind
-	sub	sp, sp, #816
+	sub	sp, sp, #784
 	stp	x0, x1, [sp]
 	stp	x2, x3, [sp, #16]
 	stp	x4, x5, [sp, #32]
@@ -184,7 +194,7 @@ resume:
 	ldp	x24, x25, [sp, #192]
 	ldp	x26, x27, [sp, #208]
 	ldp	x28, x29, [sp, #224]
-	add	sp, sp, #816
+	add	sp, sp, #784
 	eret
 
 	.macro	vector, kind

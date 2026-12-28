@@ -22,7 +22,7 @@
 #define CTL0_TOP	(DISPLAY + 0x1000 + 0x14)
 #define LOG_ZONE	0x1fe70000UL	/* Linux finds it as "console-ramoops" */
 #define LOG_ROOM	(0x100000 - 12)
-#define TIMER_IRQ	19		/* the non-secure physical timer */
+#define TIMER_IRQ	20		/* the virtual timer, firmware may keep the others */
 
 typedef unsigned long u64;
 typedef unsigned int u32;
@@ -130,7 +130,7 @@ static u64 rate, born, slept, since;
 static u64 now(void)
 {
 	__asm__ volatile("isb");
-	return get(cntpct_el0);
+	return get(cntvct_el0);
 }
 
 static void sleep_until(u64 when)
@@ -185,8 +185,8 @@ struct saved *event(int kind, struct saved *s)
 	}
 	if (ready > 1 && next > t + TURN)
 		next = t + TURN;
-	set(cntp_cval_el0, next);
-	set(cntp_ctl_el0, 1);
+	set(cntv_cval_el0, next);
+	set(cntv_ctl_el0, 1);
 	current = chosen;
 	since = t;
 	return tasks[chosen].sp;
@@ -311,9 +311,14 @@ void main(void)
 	start_task(clock);
 	start_task(dog);
 	/* From here on this is task 0 */
-	set(cntp_cval_el0, now());
-	set(cntp_ctl_el0, 1);
+	set(cntv_cval_el0, now());
+	set(cntv_ctl_el0, 1);
 	__asm__ volatile("msr daifclr, #2");
+	/*
+	 * The watchdog stands still while the processor sleeps. So sleep only
+	 * once the timer has proven that it wakes it up.
+	 */
 	for (;;)
-		__asm__ volatile("dsb sy; wfi");
+		if (pictures > 2)
+			__asm__ volatile("dsb sy; wfi");
 }

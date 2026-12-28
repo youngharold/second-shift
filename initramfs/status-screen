@@ -3,6 +3,6 @@
 export PATH=/bin
 while :; do
     # Move the text down a line every minute, so it does not burn in.
-    [ -e /tmp/at-work ] || { printf '\033[2J\033[%dH' $(($(cut -d. -f1 /proc/uptime) / 60 % 20 + 1)); report; } >/dev/tty1 2>/dev/null
+    [ -e /tmp/at-work ] || [ -e /tmp/quiet ] || { printf '\033[2J\033[%dH' $(($(cut -d. -f1 /proc/uptime) / 60 % 20 + 1)); report; } >/dev/tty1 2>/dev/null
     sleep 5
 done
