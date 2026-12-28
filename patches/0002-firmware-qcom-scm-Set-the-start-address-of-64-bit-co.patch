@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:02:58 -0600
+Subject: [PATCH 2/4] firmware: qcom: scm: Set the start address of 64-bit
+ cores
+
+The existing helper does not set the flag that makes the firmware enter the
+kernel in 64-bit mode, and falls back to an older call without that flag.
+
+Add a helper that sets it, takes the cores it is for, and returns an error
+when the firmware refuses. This is what the original kernel of the Nexus 6P
+does on arm64.
+---
+ drivers/firmware/qcom/qcom_scm.c       | 33 ++++++++++++++++++++++++++
+ include/linux/firmware/qcom/qcom_scm.h |  2 ++
+ 2 files changed, 35 insertions(+)
+
+diff --git a/drivers/firmware/qcom/qcom_scm.c b/drivers/firmware/qcom/qcom_scm.c
+index c9a6b35a3..163b7187f 100644
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -474,6 +474,39 @@ int qcom_scm_set_cold_boot_addr(void *entry)
+ }
+ EXPORT_SYMBOL_GPL(qcom_scm_set_cold_boot_addr);
+ 
++/**
++ * qcom_scm_set_cold_boot_addr_mc() - Set the cold boot address of 64-bit cpus
++ * @entry: Physical address of the entry point
++ * @aff0: Bit mask of the cpus, by affinity level 0
++ * @aff1: Bit mask of the clusters, by affinity level 1
++ * @aff2: Bit mask by affinity level 2
++ *
++ * Unlike qcom_scm_set_cold_boot_addr(), this tells the firmware to enter the
++ * kernel in 64-bit mode, and reports a refusal instead of using the old call.
++ */
++int qcom_scm_set_cold_boot_addr_mc(phys_addr_t entry, u32 aff0, u32 aff1,
++				   u32 aff2)
++{
++	struct qcom_scm_desc desc = {
++		.svc = QCOM_SCM_SVC_BOOT,
++		.cmd = QCOM_SCM_BOOT_SET_ADDR_MC,
++		.owner = ARM_SMCCC_OWNER_SIP,
++		.arginfo = QCOM_SCM_ARGS(6),
++		.args = {
++			entry, aff0, aff1, aff2, ~0ULL,
++			QCOM_SCM_BOOT_MC_FLAG_AARCH64 |
++			QCOM_SCM_BOOT_MC_FLAG_COLDBOOT,
++		},
++	};
++
++	/* Need a device for DMA of the additional arguments */
++	if (!__scm || __get_convention() == SMC_CONVENTION_LEGACY)
++		return -EOPNOTSUPP;
++
++	return qcom_scm_call(__scm->dev, &desc, NULL);
++}
++EXPORT_SYMBOL_GPL(qcom_scm_set_cold_boot_addr_mc);
++
+ /**
+  * qcom_scm_cpu_power_down() - Power down the cpu
+  * @flags:	Flags to flush cache
+diff --git a/include/linux/firmware/qcom/qcom_scm.h b/include/linux/firmware/qcom/qcom_scm.h
+index a0a6bc022..7205d6f40 100644
+--- a/include/linux/firmware/qcom/qcom_scm.h
++++ b/include/linux/firmware/qcom/qcom_scm.h
+@@ -62,6 +62,8 @@ enum qcom_scm_ice_cipher {
+ bool qcom_scm_is_available(void);
+ 
+ int qcom_scm_set_cold_boot_addr(void *entry);
++int qcom_scm_set_cold_boot_addr_mc(phys_addr_t entry, u32 aff0, u32 aff1,
++				   u32 aff2);
+ int qcom_scm_set_warm_boot_addr(void *entry);
+ void qcom_scm_cpu_power_down(u32 flags);
+ 

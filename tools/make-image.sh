@@ -10,7 +10,7 @@ mkdir -p "$r/bin" "$r/lib" "$r/proc" "$r/sys" "$r/dev" "$r/tmp"
 cp "$(command -v busybox)" "$r/bin/busybox"
 ln -s busybox "$r/bin/sh"
 cp "$here/initramfs/init" "$r/init"
-cp "$here/initramfs/report" "$here/initramfs/wake-core" "$r/bin/"
+cp "$here/initramfs/report" "$here/initramfs/wake-core" "$here/initramfs/screen" "$r/bin/"
 cp "$k/panel.ko" "$r/lib/panel.ko"
 chmod 755 "$r/init" "$r/bin/"*
 (cd "$r" && find . | LC_ALL=C sort | cpio --quiet -o -H newc -R 0:0) | gzip -9n >"$w/ramdisk"

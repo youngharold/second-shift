@@ -2,7 +2,7 @@
 
 A current Linux kernel for the Google Nexus 6P (`angler`, Snapdragon 810), so a phone from 2015 can take a second job as a small, quiet, always-on computer.
 
-**Status: early. The kernel builds. It has not been started on a phone yet.** This page will say so when that changes.
+**Status: early. The kernel builds and starts in a virtual machine. It has not been started on a phone yet**, so nothing here is proven on the real hardware. This page will say so when that changes.
 
 ## Why
 The phone has a battery, a very good screen, Wi-Fi and eight cores, and it uses little power. Its last Android security update was in December 2018. With a current kernel it can be useful again.
@@ -28,9 +28,10 @@ Every step gets a measurement before and after. Results go in [docs/results.md](
 ## What is new here
 | Patch | What it does |
 | --- | --- |
-| [0001](patches/) | Matches the board number of the H1511 ("Angler VN2") |
-| [0002](patches/) | Starts the small cores the way this phone's firmware expects |
-| [0003](patches/) | Uses the four small cores and leaves the large ones off |
+| [0001](patches/0001-arm64-dts-qcom-angler-Match-the-Angler-VN2-board.patch) | Matches the board number of the H1511 ("Angler VN2") |
+| [0002](patches/0002-firmware-qcom-scm-Set-the-start-address-of-64-bit-co.patch) | Tells the phone's firmware that new cores run 64-bit code |
+| [0003](patches/0003-arm64-Start-the-MSM8994-Cortex-A53-cores-without-PSC.patch) | Starts the small cores the way this phone's firmware expects |
+| [0004](patches/0004-arm64-dts-qcom-angler-Use-the-four-small-cores.patch) | Uses the four small cores and leaves the large ones off |
 
 ## Build
 On a computer with Docker, about 10 GB of free space and a disk that tells upper and lower case apart:
@@ -40,7 +41,9 @@ tools/get-source.sh     # Linux 7.4, checked, with all patches
 tools/build.sh          # makes out/second-shift.img
 ```
 
-The image is a test system. It runs from memory, writes nothing to the phone's storage, and opens a shell over the USB cable.
+The image is a test system. It runs from memory, writes nothing to the phone's storage, and is meant to open a shell over the USB cable. After 30 minutes it restarts the phone by itself.
+
+On an Apple silicon Mac, [tools/try-vm.swift](tools/try-vm.swift) starts the same kernel in a small virtual machine.
 
 > [!WARNING]
 > Starting it needs an unlocked bootloader, and unlocking **erases the phone**. This is experimental work on old hardware with an old battery. Use a phone you can afford to lose.

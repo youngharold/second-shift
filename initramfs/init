@@ -12,6 +12,10 @@ mount -t pstore pstore /sys/fs/pstore 2>/dev/null
 
 say() { echo "second-shift: $*" >/dev/kmsg; }
 
+# Go back to Android by itself after 30 minutes. "touch /tmp/stay" prevents it.
+# This starts first, so nothing below can stop it.
+( sleep 1800; [ -e /tmp/stay ] || { say "time is up, restarting"; reboot -f; } ) &
+
 # Keep the crash log of the previous start, if there is one.
 mkdir -p /tmp/last-crash
 cp /sys/fs/pstore/* /tmp/last-crash/ 2>/dev/null
@@ -47,13 +51,15 @@ else
     say "no USB controller found"
 fi
 
-# The screen comes second: if its driver fails, the USB shell is already up.
-insmod /lib/panel.ko && say "panel driver loaded"
-
-# Go back to Android by itself after 30 minutes. "touch /tmp/stay" prevents it.
-( sleep 1800; [ -e /tmp/stay ] || { say "time is up, restarting"; reboot -f; } ) &
+# The screen is only needed when nobody is on the USB cable. A fault in its
+# driver restarts the phone, so with a cable it is started by hand: "screen".
+(
+    sleep 60
+    grep -q configured /sys/class/udc/*/state 2>/dev/null || screen
+) &
 
 while :; do
-    { printf '\033[2J\033[H'; report; } >/dev/tty1 2>/dev/null
+    # Move the text down a line every minute, so it does not burn in.
+    { printf '\033[2J\033[%dH' $(($(cut -d. -f1 /proc/uptime) / 60 % 20 + 1)); report; } >/dev/tty1 2>/dev/null
     sleep 5
 done

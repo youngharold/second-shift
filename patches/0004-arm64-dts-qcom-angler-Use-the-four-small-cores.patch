@@ -1,19 +1,19 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: youngharold <youngharold@users.noreply.github.com>
-Date: Sun, 27 Dec 2026 23:56:23 -0600
-Subject: [PATCH 3/3] arm64: dts: qcom: angler: Use the four small cores
+Date: Mon, 28 Dec 2026 00:02:58 -0600
+Subject: [PATCH 4/4] arm64: dts: qcom: angler: Use the four small cores
 
 Describe the power registers of cores 1 to 3 and start them with the MSM8994
 method. Leave the Cortex-A57 cluster off.
 ---
- .../qcom/msm8994-huawei-angler-rev-101.dts    | 57 +++++++++++++++++++
- 1 file changed, 57 insertions(+)
+ .../qcom/msm8994-huawei-angler-rev-101.dts    | 61 +++++++++++++++++++
+ 1 file changed, 61 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
-index dbf534b72..b55792032 100644
+index dbf534b72..cf078dc83 100644
 --- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
 +++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
-@@ -818,3 +818,60 @@ &mdss {
+@@ -818,3 +818,64 @@ &mdss {
  			<&mnoc MASTER_MDP_PORT1 &bimc SLAVE_EBI_CH0>;
  	interconnect-names = "mdp0-mem", "mdp1-mem";
  };
@@ -24,6 +24,10 @@ index dbf534b72..b55792032 100644
 + * need their own supply, use more power and are the part that fails on many
 + * of these phones.
 + */
++&cpu0 {
++	enable-method = "qcom,msm8994-acc";
++};
++
 +&cpu1 {
 +	enable-method = "qcom,msm8994-acc";
 +	qcom,acc = <&acc1>;

@@ -5,7 +5,7 @@ echo "cores online: $(cat /sys/devices/system/cpu/online) of $(cat /sys/devices/
 echo "memory free:  $(awk '/MemAvailable/{print int($2/1024)" MB of "t" MB"} /MemTotal/{t=int($2/1024)}' /proc/meminfo)"
 echo "load:         $(cut -d' ' -f1-3 /proc/loadavg)"
 for z in /sys/class/thermal/thermal_zone*; do
-    [ -r "$z/temp" ] && echo "heat $(cat $z/type): $(($(cat $z/temp) / 1000)) C"
+    t=$(cat "$z/temp" 2>/dev/null) && [ -n "$t" ] && echo "heat $(cat "$z/type"): $((t / 1000)) C"
 done
 for p in /sys/class/power_supply/*; do
     [ -r "$p/uevent" ] && echo "power ${p##*/}: $(grep -E 'STATUS|CAPACITY=|VOLTAGE_NOW' $p/uevent | cut -d_ -f3- | tr '\n' ' ')"
