@@ -186,7 +186,7 @@ func run(t *testing.T, conf *Config, d time.Duration) (*Watcher, []string) {
 	w := &Watcher{Board: b, conf: conf, tell: newTeller("", ""), dir: t.TempDir(), slots: make(chan struct{}, 4)}
 	ctx, stop := context.WithCancel(context.Background())
 	for _, it := range w.items {
-		go w.watch(ctx, it)
+		go w.watch(ctx, 0, it)
 	}
 	time.Sleep(d)
 	stop()

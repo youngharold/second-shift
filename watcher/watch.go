@@ -19,6 +19,37 @@ type Watcher struct {
 	tell  *Teller
 	dir   string // for the small files shared with the rest of the phone, may be empty
 	slots chan struct{}
+	began time.Time // the rounds are counted from here
+}
+
+// Every packet keeps the radio awake for two more seconds. Looks that are spread
+// over the minute would never let it sleep, so they are made together, in rounds.
+const round = time.Minute
+
+// untilRound stretches or cuts a wait so that it ends at the start of a round, or
+// in the middle of one for what is looked at twice as often. Shorter waits stay
+// as they are: a new fault is looked at again at once.
+func untilRound(sofar, wait time.Duration) time.Duration {
+	step := round
+	if wait < round {
+		step = round / 2
+	}
+	if wait < step {
+		return wait
+	}
+	at := (sofar + wait).Round(step)
+	if at <= sofar {
+		at += step
+	}
+	return at - sofar
+}
+
+// firstWait spreads what is looked at less often over the rounds.
+func firstWait(n int, every time.Duration) time.Duration {
+	if every < 2*round {
+		return every
+	}
+	return time.Duration(1+n%int(every/round)) * round
 }
 
 // online is true when at least one well-known address accepts a connection.
@@ -80,10 +111,10 @@ func (w *Watcher) namesWork(ctx context.Context) bool {
 	return false
 }
 
-func (w *Watcher) watch(ctx context.Context, it *Item) {
+func (w *Watcher) watch(ctx context.Context, n int, it *Item) {
 	home, names := it.atHome(), it.needsNames()
 	wait := time.Duration(rand.Int64N(int64(min(it.Every, 20)))+1) * time.Second
-	for {
+	for first := true; ; {
 		select {
 		case <-ctx.Done():
 			return
@@ -114,6 +145,11 @@ func (w *Watcher) watch(ctx context.Context, it *Item) {
 			}
 		}
 		wait = w.note(it, r)
+		if first && r.OK {
+			wait = firstWait(n, wait)
+		}
+		first = false
+		wait = untilRound(time.Since(w.began), wait)
 	}
 }
 
@@ -135,7 +171,13 @@ func (w *Watcher) touch(name string) {
 //	          answered for minutes. The Wi-Fi program then joins anew.
 func (w *Watcher) supervise(ctx context.Context) {
 	lastNote := time.Now()
-	for ; ; time.Sleep(20 * time.Second) {
+	for {
+		// Offline, it looks often. Otherwise once per round, like everything else
+		if wait := 20 * time.Second; w.offlineFor() > 0 {
+			time.Sleep(wait)
+		} else {
+			time.Sleep(untilRound(time.Since(w.began), round))
+		}
 		w.setOnline(w.sureOnline(ctx))
 		if w.offlineFor() == 0 && w.namesGone() && w.namesWork(ctx) {
 			w.setNames(true)
@@ -208,9 +250,11 @@ func (w *Watcher) start(ctx context.Context, clock bool) {
 		go w.keepClock(ctx, w.conf.NTP)
 	}
 	w.setStage("")
-	for _, it := range w.items {
+	w.began = time.Now()
+	w.touch("alive")
+	for n, it := range w.items {
 		w.beat(it)
-		go w.watch(ctx, it)
+		go w.watch(ctx, n, it)
 	}
 	go w.tell.run(ctx)
 	w.supervise(ctx)

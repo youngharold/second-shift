@@ -36,7 +36,8 @@ The key and the list live in the phone's memory only. After a restart, repeat st
 - It sets its clock from two time servers that must agree, because certificates cannot be checked with a wrong clock. A large correction later needs two answers, five minutes apart.
 
 ## Who watches the watcher
-- It writes a small file every 20 seconds, but only while every entry of the list is really being looked at. When that file is ten minutes old, the phone starts the watcher again.
+- Everything due is looked at together, once a minute, and what is looked at every 30 seconds twice a minute. Each packet keeps the radio awake for two more seconds, so looks that are spread over the minute never let it sleep. A new fault is looked at again after 20 seconds, without waiting for the others.
+- It writes a small file every minute, but only while every entry of the list is really being looked at. When that file is ten minutes old, the phone starts the watcher again.
 - If neither the internet nor a machine at home answers for three minutes, the phone joins the Wi-Fi network again.
 - If messages do not get through, the screen and the page say so, and since when.
 - Before the phone leaves its post, because the battery is hot or empty, it sends a last message.
