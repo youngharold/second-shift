@@ -33,6 +33,8 @@ Before the installation, the start area was compared with Google's original file
 
 These tests exist because of an experiment that hung the phone in its sleep and did not come back. The watchdog in the chip was switched off during sleep. Now it stays on.
 
+The same experiment again, with this version: the phone is back in its start menu after 17 s, and the log names the cause. The experiment left the display out when the phone went to sleep, and then something drew on the screen while that part of the chip was off. A fault like that now restarts the phone instead of leaving it half dead.
+
 There is a third watchdog now, in the power chip. It has a clock of its own and goes on counting when the processor and everything around it stand still. Test: only this one gets no more food, the other two do. The phone was back in its start menu after 123 s, and after 126 s when it slept without an alarm and the kernel's own watchdog was not allowed to act. After a crash the phone stays in the menu, nothing pulls it out again (watched for 160 s).
 
 ## December 28, 2026, evening: the whole phone sleeps
