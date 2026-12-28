@@ -10,13 +10,16 @@ mkdir -p out
 # sync-tree.py keeps the time stamps, so a second build compiles only what changed.
 git -C build/linux-7.4 archive HEAD | docker run --rm -i --network none -v "$vol:/out" \
     -v "$PWD/tools:/tools:ro" "$img" python3 /tools/sync-tree.py /out/src
-docker run --rm --network none --cpus "$cpus" --memory 8g -v "$PWD:/work:ro" -v "$PWD/out:/img" -v "$vol:/out" \
+docker run --rm --network none --cpus "$cpus" --memory 8g -v "$PWD:/work:ro" -v "$PWD/tools:/tools:ro" -v "$PWD/out:/img" -v "$vol:/out" \
     -e ARCH=arm64 -e KBUILD_BUILD_USER=builder -e KBUILD_BUILD_HOST=second-shift "$img" sh -c '
     set -e; name=$1; j=$2; o=/out/base; mkdir -p $o; cd /out/src
     cat /work/configs/baseline_defconfig /work/configs/second-shift.config >/tmp/config
-    cmp -s /tmp/config $o/.config.in || { cp /tmp/config $o/.config.in; cp /tmp/config $o/.config; }
+    # Always from our own settings. A build of an older source drops the settings it
+    # does not know, and what is left over would quietly go into the next kernel.
+    cp /tmp/config $o/.config
     m="make -s O=$o LOCALVERSION=-second-shift"
     $m olddefconfig
+    python3 /tools/check-config.py /work/configs/second-shift.config $o/.config
     $m -j"$j" Image qcom/msm8994-huawei-angler-rev-101.dtb
     mods="drivers/gpu/drm/panel/panel-samsung-s6e3ha3-angler.ko
         drivers/phy/qualcomm/phy-qcom-msm8994-pcie.ko

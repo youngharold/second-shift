@@ -15,8 +15,8 @@ for n in $(seq 1 "$3"); do
     out=$("$here/phone-boot.sh" "$1" "$try") || { echo "start $n: $out"; exit 1; }
     sleep 2
     r=$("$here/phone-shell.py" --wait 10 "report")
-    line=$(echo "$r" | grep -E "up |cores|heat" | tr -s ' ' | tr '\n' '|')
-    echo "$r" | grep -q "cores online: 0-3 of 0-3" && { good=$((good + 1)); echo "start $n: ok | $line"; } || echo "start $n: NOT OK | $line"
+    line=$(echo "$r" | grep -E "up |cores|sleep|heat" | tr -s ' ' | tr '\n' '|')
+    echo "$r" | grep -q "cores online: 0-3 of 0-3" && echo "$r" | grep -q "sleep states: .*OFF" && { good=$((good + 1)); echo "start $n: ok | $line"; } || echo "start $n: NOT OK | $line"
 done
-echo "$good of $3 starts had all cores"
+echo "$good of $3 starts had all cores and their sleep states"
 [ "$good" = "$3" ]

@@ -2,6 +2,7 @@
 # Read-only facts about the running phone.
 echo "Linux $(uname -r)   up $(cut -d. -f1 /proc/uptime) s"
 echo "cores online: $(cat /sys/devices/system/cpu/online) of $(cat /sys/devices/system/cpu/possible)"
+echo "sleep states: $(cat /sys/devices/system/cpu/cpu0/cpuidle/state*/name 2>/dev/null | tr '\n' ' ')"
 echo "memory free:  $(awk '/MemAvailable/{print int($2/1024)" MB of "t" MB"} /MemTotal/{t=int($2/1024)}' /proc/meminfo)"
 echo "load:         $(cut -d' ' -f1-3 /proc/loadavg)"
 for z in /sys/class/thermal/thermal_zone*; do
