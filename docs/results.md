@@ -139,8 +139,10 @@ Our screen driver kept the display engine of the chip at 400 MHz, although a pic
 | Resting on a black one, before and after | 713 and 709 mW |
 | 90 lines of text at growing distance, 0 to 0.5 s | no error, and at rest again afterwards |
 | Asleep and awake again from rest | works |
+| A camera looks at the screen, engine off right before and right after | the whole picture is there, clean text and colors |
+| A finger opens another page while the engine rests | works |
 
-White needs more than black on this kind of screen, so the panel goes on shining with everything behind it switched off. Nobody has looked at it for this test, and the figure for one new picture is not measured yet.
+White needs more than black on this kind of screen, so the panel goes on shining with everything behind it switched off. What one new picture costs is not measured yet.
 
 A blinking text cursor is a new picture twice a second and kept everything awake. It stands still now.
 
