@@ -5,9 +5,9 @@
 #include "draw.h"
 #include "face.h"
 
-int main(int argc, char **argv)
+int main(int argc, char **argv) /* TIME FILE */
 {
-	struct facts f = { atol(argv[1]), 4000, 21000, 37 };
+	struct facts f = { atol(argv[1]), 4000, 21764, 350 };
 	FILE *o = fopen(argv[2], "wb");
 
 	fb = calloc(W * H, 3);

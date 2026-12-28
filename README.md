@@ -35,7 +35,7 @@ The four large cores stay off on purpose. They use the most power, and they are 
 ## Nightlight: a whole system in 21 KB
 <img src="docs/nightlight.png" alt="Nightlight's screen: a thin orange ring that fills with the seconds, large digits, the date, and below it the size of the system and how long it was awake" width="240">
 
-The same phone also runs an operating system that is not Linux. [Nightlight](nightlight/) was written from nothing for this one phone: its first instructions, memory protection, interrupts, tasks that take turns, a log that survives a restart, a watchdog and the screen. It is a night clock, and it sleeps between two seconds. On the phone, 12 of 12 pictures reached the screen, and it was awake for 3.5 % of the time.
+The same phone also runs an operating system that is not Linux. [Nightlight](nightlight/) was written from nothing for this one phone: its first instructions, memory protection, interrupts, tasks that take turns, a log that survives a restart, a watchdog and the screen. It is a night clock, and it sleeps between two seconds. On the phone, 12 of 12 pictures reached the screen, and it was awake for 3.5 % of the time. The picture above is drawn by the same code on a computer.
 
 It exists to show how little is needed, and as a place to try things on the bare chip. Watching websites stays the job of Linux.
 
