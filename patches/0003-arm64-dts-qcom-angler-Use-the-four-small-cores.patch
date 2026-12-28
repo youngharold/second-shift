@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 23:56:23 -0600
+Subject: [PATCH 3/3] arm64: dts: qcom: angler: Use the four small cores
+
+Describe the power registers of cores 1 to 3 and start them with the MSM8994
+method. Leave the Cortex-A57 cluster off.
+---
+ .../qcom/msm8994-huawei-angler-rev-101.dts    | 57 +++++++++++++++++++
+ 1 file changed, 57 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+index dbf534b72..b55792032 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
++++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+@@ -818,3 +818,60 @@ &mdss {
+ 			<&mnoc MASTER_MDP_PORT1 &bimc SLAVE_EBI_CH0>;
+ 	interconnect-names = "mdp0-mem", "mdp1-mem";
+ };
++
++/*
++ * The firmware of this phone starts cores with its own method, not PSCI.
++ * Only the Cortex-A53 cluster is used. The Cortex-A57 cores stay off: they
++ * need their own supply, use more power and are the part that fails on many
++ * of these phones.
++ */
++&cpu1 {
++	enable-method = "qcom,msm8994-acc";
++	qcom,acc = <&acc1>;
++};
++
++&cpu2 {
++	enable-method = "qcom,msm8994-acc";
++	qcom,acc = <&acc2>;
++};
++
++&cpu3 {
++	enable-method = "qcom,msm8994-acc";
++	qcom,acc = <&acc3>;
++};
++
++&cpu4 {
++	status = "fail";
++};
++
++&cpu5 {
++	status = "fail";
++};
++
++&cpu6 {
++	status = "fail";
++};
++
++&cpu7 {
++	status = "fail";
++};
++
++&soc {
++	acc1: power-manager@f909b000 {
++		compatible = "qcom,msm8994-acc";
++		reg = <0xf909b000 0x1000>, <0xf900d000 0x1000>, <0xf911210c 0x4>;
++		reg-names = "cpu", "l2", "l2-common";
++	};
++
++	acc2: power-manager@f90ab000 {
++		compatible = "qcom,msm8994-acc";
++		reg = <0xf90ab000 0x1000>, <0xf900d000 0x1000>, <0xf911210c 0x4>;
++		reg-names = "cpu", "l2", "l2-common";
++	};
++
++	acc3: power-manager@f90bb000 {
++		compatible = "qcom,msm8994-acc";
++		reg = <0xf90bb000 0x1000>, <0xf900d000 0x1000>, <0xf911210c 0x4>;
++		reg-names = "cpu", "l2", "l2-common";
++	};
++};

@@ -1,0 +1,247 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 23:56:23 -0600
+Subject: [PATCH 2/3] arm64: Start the MSM8994 Cortex-A53 cores without PSCI
+
+The Nexus 6P starts its cores with a Qualcomm specific method. The kernel
+sets the start address in the secure firmware, then powers each core itself.
+
+Add this for the cluster the boot core runs in. Its L2 cache and supply are
+already on, so only the core has to be switched on. A core that was started
+once is never powered up again, and the start address is set after the SCM
+driver is ready, so cores come up from user space and not during boot.
+
+Hardware reference: Google angler kernel, android-msm-angler-3.10-oreo-mr1.
+---
+ arch/arm64/kernel/Makefile      |   1 +
+ arch/arm64/kernel/cpu_ops.c     |   6 ++
+ arch/arm64/kernel/smp_msm8994.c | 163 ++++++++++++++++++++++++++++++++
+ drivers/soc/qcom/Kconfig        |  10 ++
+ 4 files changed, 180 insertions(+)
+ create mode 100644 arch/arm64/kernel/smp_msm8994.c
+
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index fc5d1a0c3..43cdef21a 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -39,6 +39,7 @@ obj-y			:= debug-monitors.o entry.o irq.o fpsimd.o		\
+ 			   syscall.o proton-pack.o idle.o patching.o pi/	\
+ 			   jump_label.o
+ 
++obj-$(CONFIG_QCOM_MSM8994_SMP)		+= smp_msm8994.o
+ obj-$(CONFIG_COMPAT)			+= sys32.o signal32.o			\
+ 					   sys_compat.o
+ obj-$(CONFIG_COMPAT)			+= sigreturn32.o
+diff --git a/arch/arm64/kernel/cpu_ops.c b/arch/arm64/kernel/cpu_ops.c
+index e133011f6..4360d9eb1 100644
+--- a/arch/arm64/kernel/cpu_ops.c
++++ b/arch/arm64/kernel/cpu_ops.c
+@@ -19,12 +19,18 @@ extern const struct cpu_operations smp_spin_table_ops;
+ extern const struct cpu_operations acpi_parking_protocol_ops;
+ #endif
+ extern const struct cpu_operations cpu_psci_ops;
++#ifdef CONFIG_QCOM_MSM8994_SMP
++extern const struct cpu_operations msm8994_smp_ops;
++#endif
+ 
+ static const struct cpu_operations *cpu_ops[NR_CPUS] __ro_after_init;
+ 
+ static const struct cpu_operations *const dt_supported_cpu_ops[] __initconst = {
+ 	&smp_spin_table_ops,
+ 	&cpu_psci_ops,
++#ifdef CONFIG_QCOM_MSM8994_SMP
++	&msm8994_smp_ops,
++#endif
+ 	NULL,
+ };
+ 
+diff --git a/arch/arm64/kernel/smp_msm8994.c b/arch/arm64/kernel/smp_msm8994.c
+new file mode 100644
+index 000000000..f702ebbab
+--- /dev/null
++++ b/arch/arm64/kernel/smp_msm8994.c
+@@ -0,0 +1,163 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Start the secondary Cortex-A53 cores of the Qualcomm MSM8994.
++ *
++ * The Nexus 6P firmware has no working PSCI CPU_ON. The original kernel powers
++ * each core itself and gives the secure firmware the address to start from.
++ * The power sequence is the one of msm8994_unclamp_secondary_arm_cpu() in
++ * Google's angler kernel (drivers/soc/qcom/cpu_pwr_ctl.c):
++ * Copyright (c) 2014-2015, The Linux Foundation. All rights reserved.
++ *
++ * Only cluster 0 is handled. The boot core runs in it, so its L2 cache and
++ * supply are already on. The Cortex-A57 cluster needs its own supply first.
++ */
++
++#define pr_fmt(fmt) "msm8994-smp: " fmt
++
++#include <linux/cpumask.h>
++#include <linux/delay.h>
++#include <linux/errno.h>
++#include <linux/firmware/qcom/qcom_scm.h>
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/smp.h>
++
++#include <asm/cpu_ops.h>
++#include <asm/cputype.h>
++#include <asm/smp_plat.h>
++
++/* CPU power domain, "cpu" region */
++#define CPU_PWR_CTL		0x04
++#define CPU_PWR_GATE_CTL	0x14
++
++/* L2 power domain, "l2" region */
++#define L2_PWR_CTL		0x14
++#define L2_PWR_ON		(BIT(28) | BIT(9))
++
++/* Secure register, "l2-common" region */
++#define L2_SPM_WAKE		BIT(0)
++
++/* Cores whose power sequence has run. It must never run twice on one core. */
++static struct cpumask msm8994_released;
++static bool msm8994_entry_set;
++
++static int __init msm8994_cpu_init(unsigned int cpu)
++{
++	if (MPIDR_AFFINITY_LEVEL(cpu_logical_map(cpu), 1)) {
++		pr_err("CPU%u is not in cluster 0, leaving it off\n", cpu);
++		return -EOPNOTSUPP;
++	}
++
++	return 0;
++}
++
++static int __init msm8994_cpu_prepare(unsigned int cpu)
++{
++	return 0;
++}
++
++static void msm8994_write(u32 val, void __iomem *addr, unsigned int us)
++{
++	writel_relaxed(val, addr);
++	/* Each step must reach the hardware before its settling time starts. */
++	mb();
++	if (us)
++		udelay(us);
++}
++
++static void msm8994_power_up(void __iomem *base)
++{
++	/* Head switches: a few first, then the rest */
++	msm8994_write(0x01, base + CPU_PWR_GATE_CTL, 1);
++	msm8994_write(0x03, base + CPU_PWR_GATE_CTL, 1);
++
++	msm8994_write(0x79, base + CPU_PWR_CTL, 2);	/* core memory clamp off */
++	msm8994_write(0x7d, base + CPU_PWR_CTL, 2);	/* core memory switch on */
++	msm8994_write(0x3d, base + CPU_PWR_CTL, 0);	/* clamps off */
++	msm8994_write(0x3c, base + CPU_PWR_CTL, 1);
++	msm8994_write(0x0c, base + CPU_PWR_CTL, 0);	/* reset off */
++	msm8994_write(0x8c, base + CPU_PWR_CTL, 0);	/* powered up */
++}
++
++static int msm8994_cpu_boot(unsigned int cpu)
++{
++	struct device_node *cpu_node, *acc_node;
++	void __iomem *cpu_base = NULL, *l2_base = NULL;
++	struct resource l2_common;
++	unsigned int val;
++	int ret;
++
++	if (cpumask_test_cpu(cpu, &msm8994_released)) {
++		pr_err("CPU%u was already started once, reboot to retry\n", cpu);
++		return -EALREADY;
++	}
++
++	/* The start address needs the SCM driver, which probes after smp_init(). */
++	if (!qcom_scm_is_available())
++		return -EAGAIN;
++
++	cpu_node = of_get_cpu_node(cpu, NULL);
++	if (!cpu_node)
++		return -ENODEV;
++
++	acc_node = of_parse_phandle(cpu_node, "qcom,acc", 0);
++	of_node_put(cpu_node);
++	if (!acc_node)
++		return -ENODEV;
++
++	ret = of_address_to_resource(acc_node, 2, &l2_common);
++	if (ret)
++		goto out;
++
++	cpu_base = of_iomap(acc_node, 0);
++	l2_base = of_iomap(acc_node, 1);
++	if (!cpu_base || !l2_base) {
++		ret = -ENOMEM;
++		goto out;
++	}
++
++	val = readl_relaxed(l2_base + L2_PWR_CTL);
++	if ((val & L2_PWR_ON) != L2_PWR_ON) {
++		pr_err("cluster 0 L2 reports off (%#x), not starting CPU%u\n",
++		       val, cpu);
++		ret = -EIO;
++		goto out;
++	}
++
++	if (!msm8994_entry_set) {
++		ret = qcom_scm_set_cold_boot_addr(secondary_entry);
++		if (ret) {
++			pr_err("firmware refused the start address: %d\n", ret);
++			goto out;
++		}
++		msm8994_entry_set = true;
++	}
++
++	cpumask_set_cpu(cpu, &msm8994_released);
++	msm8994_power_up(cpu_base);
++
++	/* Let the L2 power controller manage itself again */
++	ret = qcom_scm_io_readl(l2_common.start, &val);
++	if (!ret && (val & L2_SPM_WAKE))
++		ret = qcom_scm_io_writel(l2_common.start, val & ~L2_SPM_WAKE);
++	if (ret)
++		pr_warn("CPU%u: L2 wake request not cleared: %d\n", cpu, ret);
++	ret = 0;
++
++out:
++	if (l2_base)
++		iounmap(l2_base);
++	if (cpu_base)
++		iounmap(cpu_base);
++	of_node_put(acc_node);
++	return ret;
++}
++
++const struct cpu_operations msm8994_smp_ops = {
++	.name		= "qcom,msm8994-acc",
++	.cpu_init	= msm8994_cpu_init,
++	.cpu_prepare	= msm8994_cpu_prepare,
++	.cpu_boot	= msm8994_cpu_boot,
++};
+diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
+index 535c86191..e3d2a25d7 100644
+--- a/drivers/soc/qcom/Kconfig
++++ b/drivers/soc/qcom/Kconfig
+@@ -66,6 +66,16 @@ config QCOM_LLCC
+ 	  SDM845. This provides interfaces to clients that use the LLCC.
+ 	  Say yes here to enable LLCC slice driver.
+ 
++config QCOM_MSM8994_SMP
++	bool "Start the small cores of the MSM8994"
++	depends on ARM64 && ARCH_QCOM && SMP
++	depends on QCOM_SCM=y
++	help
++	  Start the secondary Cortex-A53 cores of the Snapdragon 810 on phones
++	  whose firmware cannot do it through PSCI, such as the Nexus 6P. The
++	  cores can be brought up once the system is running, through
++	  /sys/devices/system/cpu/cpuN/online.
++
+ config QCOM_OCMEM
+ 	tristate "Qualcomm On Chip Memory (OCMEM) driver"
+ 	select QCOM_SCM

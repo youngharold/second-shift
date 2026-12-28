@@ -1,0 +1,59 @@
+#!/bin/busybox sh
+# First-boot test system. It runs from memory only and mounts nothing on the
+# phone's own storage. A shell answers on the USB cable, a status page on screen.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mount -t tmpfs tmpfs /tmp
+mount -t configfs configfs /sys/kernel/config
+mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+
+say() { echo "second-shift: $*" >/dev/kmsg; }
+
+# Keep the crash log of the previous start, if there is one.
+mkdir -p /tmp/last-crash
+cp /sys/fs/pstore/* /tmp/last-crash/ 2>/dev/null
+
+usb_shell() {
+    g=/sys/kernel/config/usb_gadget/ss
+    mkdir -p $g/strings/0x409 $g/configs/c.1/strings/0x409 $g/functions/acm.0 || return 1
+    echo 0x1d6b >$g/idVendor
+    echo 0x0104 >$g/idProduct
+    echo second-shift >$g/strings/0x409/product
+    echo test-kernel >$g/strings/0x409/serialnumber
+    echo serial >$g/configs/c.1/strings/0x409/configuration
+    ln -s $g/functions/acm.0 $g/configs/c.1/ || return 1
+    i=0
+    while [ $i -lt 30 ]; do
+        for udc in /sys/class/udc/*; do
+            [ -e "$udc" ] || continue
+            echo "${udc##*/}" >$g/UDC && return 0
+        done
+        i=$((i + 1))
+        sleep 1
+    done
+    return 1
+}
+
+if usb_shell; then
+    say "USB shell ready"
+    while :; do
+        setsid sh -c 'exec sh -l </dev/ttyGS0 >/dev/ttyGS0 2>&1'
+        sleep 1
+    done &
+else
+    say "no USB controller found"
+fi
+
+# The screen comes second: if its driver fails, the USB shell is already up.
+insmod /lib/panel.ko && say "panel driver loaded"
+
+# Go back to Android by itself after 30 minutes. "touch /tmp/stay" prevents it.
+( sleep 1800; [ -e /tmp/stay ] || { say "time is up, restarting"; reboot -f; } ) &
+
+while :; do
+    { printf '\033[2J\033[H'; report; } >/dev/tty1 2>/dev/null
+    sleep 5
+done

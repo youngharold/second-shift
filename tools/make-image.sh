@@ -1,0 +1,36 @@
+#!/bin/sh
+# Pack a kernel and the test system into a boot image. Runs inside the builder.
+# make-image.sh KERNEL_DIR OUT.img     KERNEL_DIR holds Image, angler.dtb, panel.ko
+set -eu
+k=$1; out=$2; here=$(cd "$(dirname "$0")/.." && pwd)
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+
+r=$w/root
+mkdir -p "$r/bin" "$r/lib" "$r/proc" "$r/sys" "$r/dev" "$r/tmp"
+cp "$(command -v busybox)" "$r/bin/busybox"
+ln -s busybox "$r/bin/sh"
+cp "$here/initramfs/init" "$r/init"
+cp "$here/initramfs/report" "$here/initramfs/wake-core" "$r/bin/"
+cp "$k/panel.ko" "$r/lib/panel.ko"
+chmod 755 "$r/init" "$r/bin/"*
+(cd "$r" && find . | LC_ALL=C sort | cpio --quiet -o -H newc -R 0:0) | gzip -9n >"$w/ramdisk"
+
+# The bootloader puts the device tree at 30 MiB and the test system at 32 MiB.
+python3 - "$k/Image" "$k/angler.dtb" <<'PY'
+import os, struct, sys
+size = struct.unpack_from("<Q", open(sys.argv[1], "rb").read(64), 16)[0]
+room = 0x1e00000 - 0x8000
+print(f"kernel in memory: {size/1048576:.1f} of {room/1048576:.1f} MiB")
+assert 0 < size <= room, "kernel too large"
+assert os.path.getsize(sys.argv[2]) <= 0x200000, "device tree too large"
+PY
+gzip -9nc "$k/Image" >"$w/kernel"
+cat "$k/angler.dtb" >>"$w/kernel"
+
+cmd="console=tty0 rdinit=/init panic=10 oops=panic reboot=warm maxcpus=1"
+cmd="$cmd clk_ignore_unused pd_ignore_unused loglevel=7 deferred_probe_timeout=8 msm.separate_gpu_kms=1"
+mkbootimg --header_version 0 --pagesize 4096 --base 0 --kernel_offset 0x8000 \
+    --ramdisk_offset 0x02000000 --tags_offset 0x01e00000 \
+    --kernel "$w/kernel" --ramdisk "$w/ramdisk" --cmdline "$cmd" --output "$out"
+test "$(stat -c %s "$out")" -le 33554432
+ls -l "$out"

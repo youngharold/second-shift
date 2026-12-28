@@ -1,0 +1,25 @@
+#!/bin/sh
+# Build the kernel and the test image. CPUS=n limits the processor use.
+set -eu
+cd "$(dirname "$0")/.."
+cpus=${CPUS:-4}; name=${1:-second-shift}; img=second-shift-builder:1; vol=second-shift-out
+docker image inspect "$img" >/dev/null 2>&1 || docker build -t "$img" tools/builder
+docker volume create "$vol" >/dev/null
+mkdir -p out
+# The source is copied to the container's own disk. A shared folder is far slower.
+# sync-tree.py keeps the time stamps, so a second build compiles only what changed.
+git -C build/linux-7.4 archive HEAD | docker run --rm -i --network none -v "$vol:/out" \
+    -v "$PWD/tools:/tools:ro" "$img" python3 /tools/sync-tree.py /out/src
+docker run --rm --network none --cpus "$cpus" --memory 8g -v "$PWD:/work:ro" -v "$PWD/out:/img" -v "$vol:/out" \
+    -e ARCH=arm64 -e KBUILD_BUILD_USER=builder -e KBUILD_BUILD_HOST=second-shift "$img" sh -c '
+    set -e; name=$1; j=$2; o=/out/base; mkdir -p $o; cd /out/src
+    cat /work/configs/baseline_defconfig /work/configs/second-shift.config >/tmp/config
+    cmp -s /tmp/config $o/.config.in || { cp /tmp/config $o/.config.in; cp /tmp/config $o/.config; }
+    m="make -s O=$o LOCALVERSION=-second-shift"
+    $m olddefconfig
+    $m -j"$j" Image qcom/msm8994-huawei-angler-rev-101.dtb
+    $m -j"$j" drivers/gpu/drm/panel/panel-samsung-s6e3ha3-angler.ko
+    k=$(mktemp -d); cp $o/arch/arm64/boot/Image $k/Image
+    cp $o/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dtb $k/angler.dtb
+    cp $o/drivers/gpu/drm/panel/panel-samsung-s6e3ha3-angler.ko $k/panel.ko
+    /work/tools/make-image.sh $k /img/$name.img' sh "$name" "$((cpus + 1))"
