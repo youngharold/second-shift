@@ -4,6 +4,7 @@ case "$1" in 1|2|3) ;; *) echo "use: wake-core 1|2|3"; exit 1 ;; esac
 f=/sys/devices/system/cpu/cpu$1/online
 [ -e "$f" ] || { echo "core $1 is not described in this kernel"; exit 1; }
 n=$(dmesg | wc -l)
-echo 1 >"$f" && echo "core $1 started" || echo "core $1 did not start"
+if echo 1 >"$f"; then r=0; echo "core $1 started"; else r=1; echo "core $1 did not start"; fi
 echo "cores online: $(cat /sys/devices/system/cpu/online)"
 dmesg | tail -n +$((n + 1))
+exit $r

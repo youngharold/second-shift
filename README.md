@@ -2,7 +2,9 @@
 
 A current Linux kernel for the Google Nexus 6P (`angler`, Snapdragon 810), so a phone from 2015 can take a second job as a small, quiet, always-on computer.
 
-**Status: early. The kernel builds and starts in a virtual machine. It has not been started on a phone yet**, so nothing here is proven on the real hardware. This page will say so when that changes.
+**Status: early, but it runs.** On December 28, 2026 this kernel started on a real Nexus 6P (H1511) with all four small cores. It runs from memory as a test system. There is no Wi-Fi setup, battery reading or installer yet.
+
+![The phone's screen: Linux 7.4.0, cores online 0-3, 2638 MB of memory free, 41 C](docs/screen.png)
 
 ## Why
 The phone has a battery, a very good screen, Wi-Fi and eight cores, and it uses little power. Its last Android security update was in December 2018. With a current kernel it can be useful again.
@@ -11,8 +13,8 @@ The goal is a kernel that is efficient, not only one that starts:
 
 | | Now | Goal |
 | --- | --- | --- |
-| Cores in use | 1 | the 4 small ones |
-| Heat sensors | none | read, with a safe limit |
+| Cores in use | **the 4 small ones** | done |
+| Heat sensors | power chip only | read, with a safe limit |
 | Speed control | none | slow down when idle |
 | Battery | not read | read, then a charge limit |
 
@@ -41,7 +43,7 @@ tools/get-source.sh     # Linux 7.4, checked, with all patches
 tools/build.sh          # makes out/second-shift.img
 ```
 
-The image is a test system. It runs from memory, writes nothing to the phone's storage, and is meant to open a shell over the USB cable. After 30 minutes it restarts the phone by itself.
+The image is a test system. It runs from memory, writes nothing to the phone's storage, and opens a shell over the USB cable. After 30 minutes it restarts the phone by itself.
 
 On an Apple silicon Mac, [tools/try-vm.swift](tools/try-vm.swift) starts the same kernel in a small virtual machine. That tests the kernel, the test system and its commands. It does not test the new core start code, because a virtual machine starts its cores the standard way.
 

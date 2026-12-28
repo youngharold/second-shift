@@ -25,6 +25,11 @@ say() { echo "second-shift: $*" >/dev/kmsg; }
     cable || { sleep 5; cable || screen; }
 ) &
 
+# After a crash the phone goes to its fastboot menu, not to Android, so the log
+# in memory survives. This is the note its start code looks for. A normal
+# restart ("reboot -f") clears it and starts Android.
+devmem 0xfe87f65c 32 0x77665500 2>/dev/null
+
 # Keep the crash log of the previous start, if there is one.
 mkdir -p /tmp/last-crash
 cp /sys/fs/pstore/* /tmp/last-crash/ 2>/dev/null
@@ -59,6 +64,11 @@ if usb_shell; then
 else
     say "no USB controller found"
 fi
+
+# The other small cores, one at a time. Stop at the first one that fails.
+for n in 1 2 3; do
+    wake-core $n >/dev/null 2>&1 || { say "core $n did not start"; break; }
+done
 
 while :; do
     # Move the text down a line every minute, so it does not burn in.
