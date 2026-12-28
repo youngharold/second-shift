@@ -13,8 +13,15 @@ cp "$here/initramfs/init" "$r/init"
 cp "$here/initramfs/report" "$here/initramfs/wake-core" "$here/initramfs/screen" "$here/initramfs/power" "$here/initramfs/speed-test" \
     "$here/initramfs/wifi-start" "$here/initramfs/wifi-hook" "$r/bin/"
 mkdir -p "$r/etc"; ln -s /tmp/resolv.conf "$r/etc/resolv.conf"
+cp "$here/initramfs/setup" "$here/initramfs/usb-shell" "$here/initramfs/status-screen" "$here/initramfs/go-to-work" "$r/bin/"
+# The watcher is optional: tools/build-watcher.sh makes it
+if [ -s "$here/out/watcher" ]; then
+    cp "$here/out/watcher" "$r/bin/"
+    mkdir -p "$r/etc/ssl"; cp "$here/out/cert.pem" "$r/etc/ssl/cert.pem"
+fi
 gcc -Os -Wall -static -nostdlib -ffreestanding -fno-stack-protector -Wl,--build-id=none,-z,noseparate-code -s \
     -o "$r/bin/to-menu" "$here/initramfs/to-menu.c"
+gcc -O2 -Wall -static -s -o "$r/bin/caretaker" "$here/initramfs/caretaker.c"
 gcc -O2 -Wall -static -s -o "$r/bin/mhz" "$here/initramfs/mhz.c"
 gcc -O2 -Wall -static -s -o "$r/bin/wifi" "$here/initramfs/wifi.c"
 cp "$k"/*.ko "$r/lib/"
@@ -35,6 +42,8 @@ cat "$k/angler.dtb" >>"$w/kernel"
 
 cmd="console=tty0 fbcon=font:TER16x32 rdinit=/init panic=10 reboot=warm maxcpus=1"
 cmd="$cmd clk_ignore_unused pd_ignore_unused loglevel=7 deferred_probe_timeout=8 msm.separate_gpu_kms=1"
+# The Wi-Fi chip must not change access points by itself: wifi does that, with new keys
+cmd="$cmd brcmfmac.roamoff=1"
 mkbootimg --header_version 0 --pagesize 4096 --base 0 --kernel_offset 0x8000 \
     --ramdisk_offset 0x02000000 --tags_offset 0x01e00000 \
     --kernel "$w/kernel" --ramdisk "$w/ramdisk" --cmdline "$cmd" --output "$out"

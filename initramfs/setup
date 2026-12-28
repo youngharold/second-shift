@@ -1,0 +1,48 @@
+#!/bin/sh
+# Runs once at the start: USB shell, network to itself, the other small cores.
+export PATH=/bin
+mount -t configfs configfs /sys/kernel/config
+mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+ip link set lo up
+
+say() { echo "second-shift: $*" >/dev/kmsg; }
+
+# The screen is only needed when nobody is on the USB cable. A fault in its
+# driver can hang the phone, so with a cable it is started by hand: "screen".
+(
+    cable() { grep -q configured /sys/class/udc/*/state 2>/dev/null; }
+    sleep 60
+    # Look twice: the computer may be reconnecting at that moment.
+    cable || { sleep 5; cable || screen; }
+) &
+
+# Keep the crash log of the previous start, if there is one.
+mkdir -p /tmp/last-crash
+cp /sys/fs/pstore/* /tmp/last-crash/ 2>/dev/null
+
+usb() {
+    g=/sys/kernel/config/usb_gadget/ss
+    mkdir -p $g/strings/0x409 $g/configs/c.1/strings/0x409 $g/functions/acm.0 || return 1
+    echo 0x1d6b >$g/idVendor
+    echo 0x0104 >$g/idProduct
+    echo second-shift >$g/strings/0x409/product
+    echo test-kernel >$g/strings/0x409/serialnumber
+    echo serial >$g/configs/c.1/strings/0x409/configuration
+    ln -s $g/functions/acm.0 $g/configs/c.1/ || return 1
+    i=0
+    while [ $i -lt 30 ]; do
+        for udc in /sys/class/udc/*; do
+            [ -e "$udc" ] || continue
+            echo "${udc##*/}" >$g/UDC && return 0
+        done
+        i=$((i + 1))
+        sleep 1
+    done
+    return 1
+}
+if usb; then say "USB shell ready"; else say "no USB controller found"; fi
+
+# The other small cores, one at a time. Stop at the first one that fails.
+for n in 1 2 3; do
+    wake-core $n >/dev/null 2>&1 || { say "core $n did not start"; break; }
+done

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: youngharold <youngharold@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 00:02:58 -0600
-Subject: [PATCH 03/23] arm64: Start the MSM8994 Cortex-A53 cores without PSCI
+Subject: [PATCH 03/24] arm64: Start the MSM8994 Cortex-A53 cores without PSCI
 
 The Nexus 6P starts its cores with a Qualcomm specific method. The kernel
 sets the start address in the secure firmware, then powers each core itself.

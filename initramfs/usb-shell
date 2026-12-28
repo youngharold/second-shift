@@ -1,0 +1,5 @@
+#!/bin/sh
+# A shell on the USB cable. caretaker starts it again when it ends.
+export PATH=/bin
+until [ -c /dev/ttyGS0 ]; do sleep 1; done
+exec sh -l </dev/ttyGS0 >/dev/ttyGS0 2>&1

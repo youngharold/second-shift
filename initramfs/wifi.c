@@ -56,6 +56,21 @@ static void say(const char *fmt, ...)
 	va_end(ap);
 }
 
+/* For what a stranger can cause: one line a minute at most */
+static void say_rarely(const char *what)
+{
+	static u32 count;
+	static u64 next;
+	struct timespec t;
+
+	count++;
+	clock_gettime(CLOCK_BOOTTIME, &t);
+	if ((u64)t.tv_sec < next)
+		return;
+	say("%s (%u so far)", what, count);
+	next = t.tv_sec + 60;
+}
+
 static void die(const char *what)
 {
 	say("%s: %s", what, strerror(errno));
@@ -293,7 +308,8 @@ static int ask(struct msg *m, void (*fn)(int cmd, const u8 *d, int len))
 		n = recv(cmd_fd, buf, sizeof(buf), 0);
 		if (n < 0)
 			return -errno;
-		for (struct nlmsghdr *h = (void *)buf; NLMSG_OK(h, (u32)n); h = NLMSG_NEXT(h, n)) {
+		for (struct nlmsghdr *h = (void *)buf; n >= (int)sizeof(*h) && NLMSG_OK(h, (u32)n);
+		     h = NLMSG_NEXT(h, n)) {
 			if (h->nlmsg_seq != seq)
 				continue;
 			if (h->nlmsg_type == NLMSG_DONE)
@@ -365,7 +381,11 @@ struct ap {
 	u8 mac[6];
 	u8 rsn[64];
 	int rsn_len, dbm;
+	u32 mhz;
 };
+
+/* Access points that let us down. Others are tried first. */
+static struct { u8 mac[6]; int count; } failed[MAX_AP];
 
 static char ssid[33], like[33];
 static int ssid_len;
@@ -391,7 +411,7 @@ static int fits(const u8 *p, int len)
 {
 	int ccmp = 0, psk = 0, n;
 
-	if (len < 8 || p[0] != 1 || p[1] || ntohl(*(const u32 __attribute__((aligned(1))) *)(p + 2)) != SUITE_CCMP)
+	if (len < 8 || p[0] != 1 || p[1] || memcmp(p + 2, "\x00\x0f\xac\x04", 4))
 		return 0;
 	n = p[6] | p[7] << 8;
 	p += 8;
@@ -417,8 +437,8 @@ static int fits(const u8 *p, int len)
 
 static void on_bss(int cmd, const u8 *d, int len)
 {
-	int bl, ml, il, sl, l;
-	const u8 *b = find(d, len, NL80211_ATTR_BSS, &bl), *mac, *ie, *sig, *s, *rsn;
+	int bl, ml, il, sl, fl, l, dbm;
+	const u8 *b = find(d, len, NL80211_ATTR_BSS, &bl), *mac, *ie, *sig, *freq, *s, *rsn;
 	struct ap *a;
 
 	(void)cmd;
@@ -427,6 +447,7 @@ static void on_bss(int cmd, const u8 *d, int len)
 	mac = find(b, bl, NL80211_BSS_BSSID, &ml);
 	ie = find(b, bl, NL80211_BSS_INFORMATION_ELEMENTS, &il);
 	sig = find(b, bl, NL80211_BSS_SIGNAL_MBM, &sl);
+	freq = find(b, bl, NL80211_BSS_FREQUENCY, &fl);
 	if (!mac || ml != 6 || !ie)
 		return;
 	n_all++;
@@ -445,16 +466,26 @@ static void on_bss(int cmd, const u8 *d, int len)
 		n_unfit++;
 		return;
 	}
-	if (n_ap == MAX_AP)
-		return;
-	a = &aps[n_ap++];
+	dbm = sig && sl == 4 ? *(const int32_t *)sig / 100 : -100;
+	if (n_ap < MAX_AP) {
+		a = &aps[n_ap++];
+	} else {
+		/* Full: the weakest one makes room */
+		a = aps;
+		for (int i = 1; i < MAX_AP; i++)
+			if (aps[i].dbm < a->dbm)
+				a = &aps[i];
+		if (a->dbm >= dbm)
+			return;
+	}
 	memcpy(a->mac, mac, 6);
 	memcpy(a->rsn, rsn, l);
 	a->rsn_len = l;
-	a->dbm = sig && sl == 4 ? *(const int32_t *)sig / 100 : -100;
+	a->dbm = dbm;
+	a->mhz = freq && fl == 4 ? *(const u32 *)freq : 0;
 }
 
-/* Wait for one of our events. Returns its command, 0 when the time is up. */
+/* Wait for one of our events. Returns its command, 0 when the time is up, -1 when some were lost. */
 static int event(int ms, u8 *buf, int size, const u8 **d, int *len)
 {
 	u64 end = now_ms() + ms;
@@ -469,6 +500,8 @@ static int event(int ms, u8 *buf, int size, const u8 **d, int *len)
 		if ((ms && left <= 0) || poll(&p, 1, ms ? left : 0) <= 0)
 			return 0;
 		n = recv(evt_fd, buf, size, 0);
+		if (n < 0 && errno == ENOBUFS)
+			return -1;
 		if (n < (int)NLMSG_LENGTH(GENL_HDRLEN) || !NLMSG_OK(h, (u32)n) || h->nlmsg_type != family)
 			continue;
 		g = NLMSG_DATA(h);
@@ -496,13 +529,17 @@ static int scan(void)
 		put(&m, 2, ssid, ssid_len);	/* also a network that hides its name */
 	unnest(&m, n);
 	r = ask(&m, NULL);
+	if (r == -ENODEV) {
+		say("the Wi-Fi chip was started anew");
+		exit(1);
+	}
 	if (r && r != -EBUSY) {
 		say("scan: %s", strerror(-r));
 		return r;
 	}
 	for (end = now_ms() + 20000; now_ms() < end; ) {
 		c = event(end - now_ms(), buf, sizeof(buf), &d, &len);
-		if (c == NL80211_CMD_NEW_SCAN_RESULTS || c == NL80211_CMD_SCAN_ABORTED || !c)
+		if (c == NL80211_CMD_NEW_SCAN_RESULTS || c == NL80211_CMD_SCAN_ABORTED || c <= 0)
 			break;
 	}
 	if (c != NL80211_CMD_NEW_SCAN_RESULTS) {
@@ -539,9 +576,11 @@ static int eap_fd;
 static u8 me[6];
 
 static struct {
-	u8 ap[6], anonce[32], snonce[32], ptk[48], new_ptk[48], replay[8];
+	u8 ap[6], snonce[32], ptk[48], replay[8];
 	u8 gtk[4][16];
-	int have_ap, have_new, have_ptk, have_replay, have_gtk[4];
+	int have_snonce, have_ptk, have_replay, have_gtk[4];
+	u64 second;		/* limit on answers to message 1 */
+	int answers;
 } k;
 
 static int add_key(const u8 *mac, int idx, const u8 *key, const u8 *seq)
@@ -590,18 +629,26 @@ static int reply(int info, const u8 *replay, const u8 *nonce, const u8 *kck, con
 	return sendto(eap_fd, buf, len, 0, (void *)&to, sizeof(to)) == len ? 0 : -errno;
 }
 
-static void make_ptk(void)
+static void make_ptk(const u8 *anonce, u8 ptk[48])
 {
 	u8 d[76];
 	int c = memcmp(k.ap, me, 6) < 0;
 
 	memcpy(d, c ? k.ap : me, 6);
 	memcpy(d + 6, c ? me : k.ap, 6);
-	c = memcmp(k.anonce, k.snonce, 32) < 0;
-	memcpy(d + 12, c ? k.anonce : k.snonce, 32);
-	memcpy(d + 44, c ? k.snonce : k.anonce, 32);
-	prf(pmk, 32, "Pairwise key expansion", d, 76, k.new_ptk, 48);
-	k.have_new = 1;
+	c = memcmp(anonce, k.snonce, 32) < 0;
+	memcpy(d + 12, c ? anonce : k.snonce, 32);
+	memcpy(d + 44, c ? k.snonce : anonce, 32);
+	prf(pmk, 32, "Pairwise key expansion", d, 76, ptk, 48);
+}
+
+/* Check the network's checksum. e->mic must be zero, got is what was there. */
+static int genuine(const u8 *kck, const u8 *buf, int len, const u8 got[16])
+{
+	u8 mic[20];
+
+	hmac_sha1(kck, 16, buf, len, mic);
+	return same(mic, got, 16);
 }
 
 /* Take the group key out of the decrypted key data and install it */
@@ -614,8 +661,9 @@ static int group_key(const u8 *p, int len, const u8 *rsc)
 			if (!idx)
 				return -EINVAL;
 			/* Never install the same key again: that would reset its counter */
-			if (k.have_gtk[idx] && same(k.gtk[idx], p + 8, 16))
-				return 0;
+			for (int i = 1; i < 4; i++)
+				if (k.have_gtk[i] && same(k.gtk[i], p + 8, 16))
+					return 0;
 			r = add_key(NULL, idx, p + 8, rsc);
 			if (!r) {
 				memcpy(k.gtk[idx], p + 8, 16);
@@ -648,11 +696,11 @@ static int authorize(void)
 static int on_eapol(u8 *buf, int size, const u8 *from)
 {
 	struct eapol *e = (void *)buf;
-	const u8 *kck, *kek, *rsn;
-	u8 mic[20], got[16], plain[512];
-	int len, info, dlen, n, l, r, i;
+	const u8 *key, *rsn;
+	u8 got[16], fresh[48], plain[512];
+	int len, info, dlen, n, l = 0, r, i;
 
-	if (size < (int)sizeof(*e) || e->type != 3 || e->desc != 2)
+	if (size < (int)sizeof(*e) || e->type != 3 || e->desc != 2 || memcmp(k.ap, from, 6))
 		return 0;
 	len = (e->len[0] << 8 | e->len[1]) + 4;
 	dlen = e->dlen[0] << 8 | e->dlen[1];
@@ -661,46 +709,57 @@ static int on_eapol(u8 *buf, int size, const u8 *from)
 	info = e->info[0] << 8 | e->info[1];
 	if ((info & 7) != 2 || !(info & INFO_ACK) || info & (INFO_ERROR | INFO_REQUEST))
 		return 0;
+	/* Every message carries a number higher than any genuine one before it */
+	if (k.have_replay && memcmp(e->replay, k.replay, 8) <= 0)
+		return 0;
 
-	if (info & INFO_PAIR && !(info & INFO_MIC)) {			/* message 1 */
-		if (k.have_ap && memcmp(k.ap, from, 6))
+	if (info & INFO_PAIR && !(info & INFO_MIC)) {
+		/*
+		 * Message 1. Anybody can forge it, so it changes nothing but our
+		 * own random number, and that only once per exchange.
+		 */
+		u64 sec = now_ms() / 1000;
+
+		if (sec != k.second) {
+			k.second = sec;
+			k.answers = 0;
+		}
+		if (k.answers++ >= (k.have_ptk ? 2 : 10))
 			return 0;
-		if (!k.have_new || memcmp(k.anonce, e->nonce, 32)) {
-			memcpy(k.ap, from, 6);
-			k.have_ap = 1;
-			memcpy(k.anonce, e->nonce, 32);
+		if (!k.have_snonce) {
 			if (getrandom(k.snonce, 32, 0) != 32)
 				die("random numbers");
-			make_ptk();
+			k.have_snonce = 1;
 		}
-		r = reply(INFO_PAIR, e->replay, k.snonce, k.new_ptk, my_rsn, sizeof(my_rsn));
+		make_ptk(e->nonce, fresh);
+		r = reply(INFO_PAIR, e->replay, k.snonce, fresh, my_rsn, sizeof(my_rsn));
 		if (r)
 			say("answer 2: %s", strerror(-r));
 		return 0;
 	}
 
 	/* Everything else must carry a checksum that only the network can make */
-	if (!(info & INFO_MIC) || !k.have_ap || memcmp(k.ap, from, 6))
+	if (!(info & INFO_MIC))
 		return 0;
-	kck = info & INFO_PAIR ? k.new_ptk : k.ptk;
-	if (info & INFO_PAIR ? !k.have_new : !k.have_ptk)
-		return 0;
-	kek = kck + 16;
 	memcpy(got, e->mic, 16);
 	memset(e->mic, 0, 16);
-	hmac_sha1(kck, 16, buf, len, mic);
-	if (!same(mic, got, 16)) {
-		say("checksum does not match, message ignored");
+	key = NULL;
+	if (info & INFO_PAIR && k.have_snonce) {
+		make_ptk(e->nonce, fresh);
+		if (genuine(fresh, buf, len, got))
+			key = fresh;
+	}
+	if (!key && k.have_ptk && genuine(k.ptk, buf, len, got))
+		key = k.ptk;
+	if (!key) {
+		say_rarely("a message with a wrong checksum was ignored");
 		return 0;
 	}
-	/* and a number higher than any before it */
-	if (k.have_replay && memcmp(e->replay, k.replay, 8) <= 0)
-		return 0;
 	memcpy(k.replay, e->replay, 8);
 	k.have_replay = 1;
 	if (!(info & INFO_CRYPT) || dlen > (int)sizeof(plain))
 		return 0;
-	n = unwrap(kek, e->data, dlen, plain);
+	n = unwrap(key + 16, e->data, dlen, plain);
 	if (n < 0)
 		return 0;
 
@@ -708,38 +767,35 @@ static int on_eapol(u8 *buf, int size, const u8 *from)
 		r = group_key(plain, n, e->rsc);
 		if (r)
 			return r;
-		reply(INFO_SECURE, e->replay, NULL, kck, NULL, 0);
+		reply(INFO_SECURE, e->replay, NULL, key, NULL, 0);
 		return 0;
 	}
 
 	/* Message 3 */
-	if (!(info & INFO_INSTALL) || memcmp(k.anonce, e->nonce, 32))
+	if (!(info & INFO_INSTALL))
 		return 0;
 	/* The network must offer the same security as in its announcement */
 	rsn = element(plain, n, EID_RSN, &l);
 	for (i = 0; i < n_ap && memcmp(aps[i].mac, k.ap, 6); i++)
 		;
-	if (i == n_ap) {
-		say("signed in at an access point that was not in the scan");
-		return -EAGAIN;
-	}
-	if (!rsn || l != aps[i].rsn_len || memcmp(rsn, aps[i].rsn, l)) {
+	if (i == n_ap || !rsn || l != aps[i].rsn_len || memcmp(rsn, aps[i].rsn, l)) {
 		say("the network's security does not match its announcement");
 		return -EPROTO;
 	}
-	r = reply(INFO_PAIR | INFO_SECURE, e->replay, NULL, kck, NULL, 0);
+	r = reply(INFO_PAIR | INFO_SECURE, e->replay, NULL, key, NULL, 0);
 	if (r)
 		return r;
 	/* A repeated message 3 gets its answer, but the key is not set again */
-	if (k.have_ptk && same(k.ptk, k.new_ptk, 48))
+	if (key == k.ptk || (k.have_ptk && same(k.ptk, fresh, 48)))
 		return 1;
-	r = add_key(k.ap, 0, k.new_ptk + 32, NULL);
+	r = add_key(k.ap, 0, fresh + 32, NULL);
 	if (r) {
 		say("key: %s", strerror(-r));
 		return r;
 	}
-	memcpy(k.ptk, k.new_ptk, 48);
+	memcpy(k.ptk, fresh, 48);
 	k.have_ptk = 1;
+	k.have_snonce = 0;	/* the next exchange gets a new random number */
 	r = group_key(plain, n, e->rsc);
 	if (r) {
 		say("group key: %s", strerror(-r));
@@ -749,6 +805,29 @@ static int on_eapol(u8 *buf, int size, const u8 *from)
 	if (r && r != -EOPNOTSUPP)
 		say("note: authorize: %s", strerror(-r));
 	return 1;
+}
+
+/* Is the link still there? Asked now and then, in case an event got lost. */
+static int alive(const char *name)
+{
+	struct ifreq ifr = { 0 };
+
+	strcpy(ifr.ifr_name, name);
+	return (int)if_nametoindex(name) == ifindex && !ioctl(eap_fd, SIOCGIFFLAGS, &ifr) &&
+	       ifr.ifr_flags & IFF_RUNNING;
+}
+
+static int switch_on(const char *name)
+{
+	struct ifreq ifr = { 0 };
+
+	strcpy(ifr.ifr_name, name);
+	if (ioctl(eap_fd, SIOCGIFFLAGS, &ifr))
+		return -errno;
+	if (ifr.ifr_flags & IFF_UP)
+		return 0;
+	ifr.ifr_flags |= IFF_UP;
+	return ioctl(eap_fd, SIOCSIFFLAGS, &ifr) ? -errno : 0;
 }
 
 static void hook(const char *prog, const char *arg)
@@ -774,17 +853,18 @@ static void leave(void)
 	ask(&m, NULL);
 }
 
-static int join(const struct ap *a, const char *prog)
+static int join(const struct ap *a, const char *name, const char *prog)
 {
 	static u8 buf[16384] __attribute__((aligned(8)));
 	u32 v = NL80211_WPA_VERSION_2, suite = SUITE_CCMP, akm = SUITE_PSK;
-	int r, len, up = 0;
+	int r, len, up = 0, connected = 0;
 	u64 end = now_ms() + 15000;
 	const u8 *d;
 	struct msg m;
 
 	/* Forget everything about the last connection, old messages included */
 	memset(&k, 0, sizeof(k));
+	memcpy(k.ap, a->mac, 6);
 	while (recv(eap_fd, buf, sizeof(buf), MSG_DONTWAIT) >= 0)
 		;
 	while (event(0, buf, sizeof(buf), &d, &len))
@@ -792,6 +872,8 @@ static int join(const struct ap *a, const char *prog)
 	start(&m, family, NL80211_CMD_CONNECT, NLM_F_ACK);
 	put(&m, NL80211_ATTR_SSID, ssid, ssid_len);
 	put(&m, NL80211_ATTR_MAC, a->mac, 6);
+	if (a->mhz)
+		put32(&m, NL80211_ATTR_WIPHY_FREQ, a->mhz);
 	put32(&m, NL80211_ATTR_AUTH_TYPE, NL80211_AUTHTYPE_OPEN_SYSTEM);
 	put(&m, NL80211_ATTR_PRIVACY, NULL, 0);
 	put32(&m, NL80211_ATTR_WPA_VERSIONS, v);
@@ -803,11 +885,15 @@ static int join(const struct ap *a, const char *prog)
 	r = ask(&m, NULL);
 	if (r) {
 		say("connect: %s", strerror(-r));
+		leave();
 		return r;
 	}
 	for (;;) {
-		struct pollfd p[2] = { { evt_fd, POLLIN, 0 }, { eap_fd, POLLIN, 0 } };
-		int left = up ? -1 : (int)(end - now_ms()), c, l;
+		/* The kernel takes no keys before it says "connected". Until then
+		 * the messages wait in their socket.
+		 */
+		struct pollfd p[2] = { { evt_fd, POLLIN, 0 }, { connected ? eap_fd : -1, POLLIN, 0 } };
+		int left = up ? 30000 : (int)(end - now_ms()), c, l, n;
 		const u8 *s;
 
 		if (!up && left <= 0) {
@@ -815,12 +901,20 @@ static int join(const struct ap *a, const char *prog)
 			r = -ETIMEDOUT;
 			break;
 		}
-		if (poll(p, 2, left) < 0 && errno != EINTR)
+		n = poll(p, 2, left);
+		if (n < 0 && errno != EINTR)
 			die("poll");
+		if (n <= 0) {
+			if (!up || alive(name))
+				continue;
+			say("the link is gone");
+			r = -ENOLINK;
+			break;
+		}
 		if (p[1].revents) {
 			struct sockaddr_ll from;
 			socklen_t fl = sizeof(from);
-			int n = recvfrom(eap_fd, buf, sizeof(buf), 0, (void *)&from, &fl);
+			n = recvfrom(eap_fd, buf, sizeof(buf), 0, (void *)&from, &fl);
 
 			if (n > 0 && from.sll_halen == 6 && from.sll_pkttype == PACKET_HOST) {
 				r = on_eapol(buf, n, from.sll_addr);
@@ -844,6 +938,11 @@ static int join(const struct ap *a, const char *prog)
 				r = -ECONNREFUSED;
 				break;
 			}
+			connected = 1;
+		} else if (c < 0) {
+			say("events were lost, starting over");
+			r = -ENOBUFS;
+			break;
 		} else if (c == NL80211_CMD_ROAM) {
 			/* Start over at the new access point, with a fresh scan */
 			say("moved to another access point");
@@ -856,10 +955,36 @@ static int join(const struct ap *a, const char *prog)
 			break;
 		}
 	}
+	if (!up && k.have_snonce)
+		say("the network did not accept our key, the password may be wrong");
 	leave();
 	if (up)
 		hook(prog, "down");
 	return up ? 1 : r;
+}
+
+static int failures(const u8 *mac)
+{
+	for (int i = 0; i < MAX_AP; i++)
+		if (failed[i].count && !memcmp(failed[i].mac, mac, 6))
+			return failed[i].count;
+	return 0;
+}
+
+static void let_down(const u8 *mac)
+{
+	int i, least = 0;
+
+	for (i = 0; i < MAX_AP; i++) {
+		if (failed[i].count && !memcmp(failed[i].mac, mac, 6)) {
+			failed[i].count++;
+			return;
+		}
+		if (failed[i].count < failed[least].count)
+			least = i;
+	}
+	memcpy(failed[least].mac, mac, 6);
+	failed[least].count = 1;
 }
 
 static int read_key(const char *file)
@@ -911,10 +1036,7 @@ int main(int argc, char **argv)
 	if (ioctl(eap_fd, SIOCGIFHWADDR, &ifr))
 		die("address");
 	memcpy(me, ifr.ifr_hwaddr.sa_data, 6);
-	if (ioctl(eap_fd, SIOCGIFFLAGS, &ifr))
-		die("flags");
-	ifr.ifr_flags |= IFF_UP;
-	if (ioctl(eap_fd, SIOCSIFFLAGS, &ifr))
+	if (switch_on(argv[1]))
 		die("switching on");
 	nl_open();
 	if (!strcmp(argv[2], "scan")) {
@@ -932,19 +1054,28 @@ int main(int argc, char **argv)
 	}
 	read_key(argv[2]);
 	for (;;) {
+		switch_on(argv[1]);	/* somebody may have switched it off */
 		if (!scan()) {
 			best = -1;
-			for (int i = 0; i < n_ap; i++)
-				if (best < 0 || aps[i].dbm > aps[best].dbm)
+			for (int i = 0; i < n_ap; i++) {
+				int f = failures(aps[i].mac), g = best < 0 ? 0 : failures(aps[best].mac);
+
+				if (best < 0 || f < g || (f == g && aps[i].dbm > aps[best].dbm))
 					best = i;
+			}
 			if (best < 0)
 				say("not found: %d access points in range, %d with this name but other security, "
 				    "%d with the name in other letters", n_all, n_unfit, n_like);
-			else if (join(&aps[best], argc > 3 ? argv[3] : NULL) == 1)
-				wait = 5;
+			else if (join(&aps[best], argv[1], argc > 3 ? argv[3] : NULL) == 1)
+				wait = 1;
+			else
+				let_down(aps[best].mac);
+		}
+		if ((int)if_nametoindex(argv[1]) != ifindex) {
+			say("the Wi-Fi chip was started anew");
+			return 1;
 		}
 		sleep(wait);
-		if (wait < 60)
-			wait *= 2;
+		wait = wait < 5 ? 5 : wait < 60 ? wait * 2 : wait;
 	}
 }

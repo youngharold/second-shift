@@ -1,0 +1,31 @@
+#!/bin/sh
+# go-to-work   join the Wi-Fi network, then watch
+#
+# Needs /tmp/wifi.key (tools/wifi-key.py) and /tmp/watch.json (see watcher/).
+# Both live in memory only and are gone after a restart.
+if [ "$1" != run ]; then
+    [ -s /tmp/wifi.key ] && [ -s /tmp/watch.json ] || { echo "/tmp/wifi.key or /tmp/watch.json is missing"; exit 1; }
+    [ -e /tmp/at-work ] && { echo "already at work"; exit 0; }
+    [ -e /sys/class/net/wlan0 ] || wifi-start || exit 1
+    touch /tmp/at-work /tmp/stay
+    # On its own, so that it goes on when the USB cable is pulled
+    setsid "$0" run </dev/null >/dev/null 2>&1 &
+    echo "at work"
+    exit 0
+fi
+
+# Keep a program running. It writes to a log that never grows large.
+keep() {
+    log=$1; shift
+    while :; do
+        "$@" 2>&1 | while IFS= read -r line; do
+            echo "$line" >>"$log"
+            [ "$(wc -c <"$log")" -gt 200000 ] && { tail -n 300 "$log" >"$log.new"; mv "$log.new" "$log"; }
+        done
+        echo "$1 ended, starting it again" >>"$log"
+        sleep 5
+    done
+}
+keep /tmp/wifi.log wifi wlan0 /tmp/wifi.key /bin/wifi-hook &
+keep /tmp/watch.log watcher -config /tmp/watch.json -set-clock -notify /tmp/notify.url -screen /dev/tty1 &
+wait

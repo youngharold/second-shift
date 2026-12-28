@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="20">
+<title>{{.Summary}} · {{.Title}}</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f4f6f8, #0f1418); --card: light-dark(#ffffff, #182026); --line: light-dark(#dfe5ea, #28333b);
+  --text: light-dark(#17212b, #e6edf2); --soft: light-dark(#5a6875, #93a3b0);
+  --ok: light-dark(#17734a, #5cc896); --slow: light-dark(#8a5a00, #e6b455); --down: light-dark(#b3261e, #ff8a80); }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+main { max-width: 760px; margin: auto; }
+h1 { font-size: 15px; font-weight: 600; color: var(--soft); }
+.sum { font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; margin: 4px 0 6px; text-wrap: balance; }
+.when, .up { color: var(--soft); font-size: 14px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-top: 20px; padding: 6px 16px; }
+h2 { font-size: 14px; font-weight: 600; color: var(--soft); padding: 10px 0 6px; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.val { text-align: right; font-variant-numeric: tabular-nums; }
+.sub { grid-column: 1 / -1; color: var(--soft); font-size: 14px; }
+.ok { color: var(--ok); } .slow, .cert { color: var(--slow); } .down { color: var(--down); } .new { color: var(--soft); }
+</style>
+</head>
+<body><main>
+<h1>{{.Title}}</h1>
+<p class="sum {{.State}}">{{.Summary}}</p>
+<p class="when">{{.At.Format "Monday, Jan 2, 3:04 PM"}}. Watching for {{.Up}}.</p>
+{{range .Groups}}<section><h2>{{.Name}}</h2>
+{{range .Rows}}<div class="row"><span class="name">{{.Name}}</span><span class="val {{.State}}">{{if eq .State "ok"}}{{.MS}} ms{{else if eq .State "down"}}Problem{{else if eq .State "new"}}Waiting{{else}}Look{{end}}</span>
+{{if and (ne .State "ok") (ne .State "new")}}<span class="sub">{{.Text}}, for {{.Since}}</span>{{else if lt .Good 100.0}}{{if ne .State "new"}}<span class="sub">{{printf "%.1f" .Good}} % of the looks were good</span>{{end}}{{end}}</div>
+{{end}}</section>{{end}}
+{{if .Events}}<section><h2>Last changes</h2>
+{{range .Events}}<div class="row"><span>{{.Text}}</span><span class="val up">{{.At.Format "Jan 2, 3:04 PM"}}</span></div>
+{{end}}</section>{{end}}
+{{if .Device}}<section><h2>This phone</h2>
+{{range .Device}}<div class="row"><span>{{.Name}}</span><span class="val">{{.Value}}</span></div>
+{{end}}</section>{{end}}
+</main></body></html>

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: davigamer987 <davimarchesiprimo@gmail.com>
 Date: Fri, 13 Nov 2026 07:04:00 +0100
-Subject: [PATCH 16/23] arm64: dts: qcom: msm8994: Add QFPROM and TSENS
+Subject: [PATCH 16/24] arm64: dts: qcom: msm8994: Add QFPROM and TSENS
 
 The TSENS block and its calibration fuses. Each sensor has a single 4
 bit offset that applies to both calibration points, so both of its

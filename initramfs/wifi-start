@@ -6,12 +6,15 @@
 # their journal, and closed again. Nothing is written to them.
 fw=/lib/firmware/brcm
 mkdir -p $fw /tmp/part
+trap "umount /tmp/part 2>/dev/null" EXIT
+trap "exit 1" INT TERM HUP
 get() {     # get PARTITION FILE TARGET
     for u in /sys/class/block/mmcblk*p*/uevent; do
         grep -qx "PARTNAME=$1" "$u" || continue
         d=${u%/uevent}; d=/dev/${d##*/}
         mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$d" /tmp/part || return 1
-        cp "/tmp/part/$2" "$3"; r=$?
+        # Under another name first, so that half a file is never taken for a whole one
+        cp "/tmp/part/$2" "$3.new" && mv "$3.new" "$3"; r=$?
         umount /tmp/part || return 1
         return $r
     done
@@ -25,10 +28,12 @@ if [ ! -s $fw/brcmfmac4358-pcie.txt ]; then
     # The phone's own address comes from its start code
     mac=$(tr ' ' '\n' </proc/cmdline | sed -n 's/^androidboot.wifimacaddr=//p' | head -1)
     echo "$mac" | grep -Eqi '^([a-f0-9]{2}:){5}[a-f0-9]{2}$' || { echo "no Wi-Fi address from the start code"; exit 1; }
-    sed "s/^macaddr=.*/macaddr=$mac/" /tmp/cal >$fw/brcmfmac4358-pcie.txt
+    sed "s/^macaddr=.*/macaddr=$mac/" /tmp/cal >$fw/new.txt && mv $fw/new.txt $fw/brcmfmac4358-pcie.txt
     rm -f /tmp/cal
 fi
-insmod /lib/phy-qcom-msm8994-pcie.ko || exit 1
+# Without this, the kernel would talk to a network before it has proved itself
+echo 1 >/proc/sys/net/ipv6/conf/default/disable_ipv6
+[ -d /sys/module/phy_qcom_msm8994_pcie ] || insmod /lib/phy-qcom-msm8994-pcie.ko || exit 1
 i=0
 until [ -e /sys/class/net/wlan0 ]; do
     [ $i -ge 20 ] && { echo "the Wi-Fi chip did not answer"; exit 1; }

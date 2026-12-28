@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: GPL-2.0-only
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// Fact is one line about the watcher's own machine.
+type Fact struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+func readInt(file string) (int, bool) {
+	s, err := os.ReadFile(file)
+	if err != nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(s)))
+	return n, err == nil
+}
+
+func facts() []Fact {
+	var f []Fact
+	if s, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil {
+		f = append(f, Fact{"Linux", strings.TrimSpace(string(s))})
+	}
+	if n, ok := readInt("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"); ok {
+		f = append(f, Fact{"Speed", fmt.Sprintf("%d MHz", n/1000)})
+	}
+	hot := -1
+	zones, _ := filepath.Glob("/sys/class/thermal/thermal_zone*/temp")
+	for _, z := range zones {
+		if n, ok := readInt(z); ok && n < 200000 {
+			hot = max(hot, n/1000)
+		}
+	}
+	if hot >= 0 {
+		f = append(f, Fact{"Hottest part", fmt.Sprintf("%d °C", hot)})
+	}
+	if n, ok := readInt("/sys/class/power_supply/battery/capacity"); ok {
+		t := fmt.Sprintf("%d %%", n)
+		if d, ok := readInt("/sys/class/power_supply/battery/temp"); ok {
+			t += fmt.Sprintf(", %d °C", d/10)
+		}
+		f = append(f, Fact{"Battery", t})
+	}
+	return f
+}

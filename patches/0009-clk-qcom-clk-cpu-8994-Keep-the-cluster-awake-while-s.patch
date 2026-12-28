@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: davigamer987 <davimarchesiprimo@gmail.com>
 Date: Mon, 16 Nov 2026 12:25:58 +0100
-Subject: [PATCH 09/23] clk: qcom: clk-cpu-8994: Keep the cluster awake while
+Subject: [PATCH 09/24] clk: qcom: clk-cpu-8994: Keep the cluster awake while
  switching rates
 
 The cores of a cluster must not be in or on their way out of power collapse
