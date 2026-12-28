@@ -32,4 +32,5 @@ It becomes a Linux system of its own, not an existing one put on a phone. The ke
 - **Off the cable:** pick it up and walk around the house with it. That needs a battery sign, the power button to wake it, a screen that goes dark soon after nobody touches it, and a fuller battery than the care rules allow today. They hold it at about half, which is right for a phone that never leaves its cable. The limits in the phone itself stay as they are.
 - **Widgets:** small tiles for one thing each, such as the watcher, a server, the clock or the weather. A tile is a small file that says what to ask and how to show it, so others can write their own.
 - **Smart home, later:** tiles that switch something. That needs a login on the phone, so first a lock with a PIN, and a login that may only do what the tiles show.
+- **A website of its own:** downloads, a guide for each phone that works, and the measured progress.
 - **To find out first:** touch and the graphics chip on this kernel, the memory a browser leaves free, the power it takes, and a screen that switches off when nobody uses it, because this kind of panel wears out.
