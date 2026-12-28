@@ -49,9 +49,27 @@ func facts() []Fact {
 		if d, ok := readInt("/sys/class/power_supply/battery/temp"); ok {
 			t += fmt.Sprintf(", %d °C", d/10)
 		}
+		if c := charger("/sys/class/power_supply/charger"); c != "" {
+			t += ", " + c
+		}
 		f = append(f, Fact{"Battery", t})
 	}
 	return f
+}
+
+// charger says in a word what caretaker lets the battery do.
+func charger(dir string) string {
+	b, _ := os.ReadFile(filepath.Join(dir, "charge_behaviour"))
+	s, _ := os.ReadFile(filepath.Join(dir, "status"))
+	switch {
+	case strings.Contains(string(b), "[force-discharge]"):
+		return "in use"
+	case strings.Contains(string(b), "[inhibit-charge]"):
+		return "resting"
+	case strings.TrimSpace(string(s)) == "Charging":
+		return "charging"
+	}
+	return ""
 }
 
 // sensors reads the facts in the background. A sensor that hangs must not hang

@@ -9,9 +9,12 @@ try() { # try NAME WANTED TEMP CAPACITY CURRENT STAY(y/n) SECONDS
     timeout "$7" "$c" test "$d/b" "$d/stay" >"$d/out"; r=$?
     if [ $r = "$2" ]; then echo "right: $1 ($(tail -1 "$d/out" | cut -d: -f2-))"; else echo "WRONG: $1 gave $r, wanted $2"; echo x >>"$w/bad"; fi
 }
-# 10 back to Android, 11 switched off, 124 still running when the time was over
+# 10 back to Android, 11 switched off, 12 to the menu, 124 still running when the time was over
 try normal          124 330 100 0       y 40 &
-try no-stay          10 330 100 0       n 40 &
+try no-stay          12 330 100 0       n 40 &
+menu_after=120 try short-time   12 330 100 0  n 8 &
+menu_after=120 try short-stay  124 330 100 0  y 8 &
+menu_after=junk try bad-time   124 330 100 0  n 8 &
 try warm            124 479 80  0       y 8 &
 try hot              10 495 80  500000  y 8 &
 try empty            11 300 3   -200000 y 8 &
@@ -22,6 +25,21 @@ try cold-and-empty   11 -50 2   -100000 y 8 &
 try no-temperature   10 -   80  0       y 40 &
 try no-capacity      10 330 -   0       y 40 &
 try nonsense         10 9999 80 0       y 40 &
+# care: the battery's way through a day, and what the charger must be told
+care() {
+    d=$w/care; mkdir -p "$d/b" "$d/charger"; echo 300 >"$d/b/temp"; echo 0 >"$d/b/current_now"; touch "$d/stay" "$d/b/at-work" "$d/charger/charge_behaviour"
+    c1=""; echo 100 >"$d/b/capacity"; timeout 40 "$c" test "$d/b" "$d/stay" >"$d/out" & sleep 1
+    for step in 100:force-discharge 62:force-discharge 56:force-discharge 55:inhibit-charge 60:inhibit-charge \
+                45:inhibit-charge 44:auto 54:auto 55:inhibit-charge 63:force-discharge 30:auto; do
+        echo "${step%:*}" >"$d/b/capacity.new"; mv "$d/b/capacity.new" "$d/b/capacity"; sleep 2.2
+        got=$(cat "$d/charger/charge_behaviour" 2>/dev/null)
+        [ "$got" = "${step#*:}" ] || { echo "WRONG: at ${step%:*} percent the charger was told '$got'"; echo x >>"$w/bad"; }
+    done
+    rm "$d/b/at-work"; echo untouched >"$d/charger/charge_behaviour"; echo 90 >"$d/b/capacity"; sleep 2.2
+    [ "$(cat "$d/charger/charge_behaviour")" = untouched ] || { echo "WRONG: care without work"; echo x >>"$w/bad"; }
+    echo "right: battery care went through its steps"
+}
+care &
 wait
 [ ! -e "$w/bad" ] && echo "all rules work"
 r=$?; rm -rf "$w"; exit $r

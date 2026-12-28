@@ -43,7 +43,7 @@ tools/build-watcher.sh  # needs Go 1.25; leave it out for a kernel without the w
 tools/build.sh          # makes out/second-shift.img
 ```
 
-Then follow [docs/first-boot.md](docs/first-boot.md). The image starts from memory and opens a shell over the USB cable. After 30 minutes it restarts into Android by itself, unless it has been given a job.
+Then follow [docs/first-boot.md](docs/first-boot.md). The image starts from memory and opens a shell over the USB cable. After 30 minutes the phone goes back to its fastboot menu by itself, unless it has been given a job.
 
 On an Apple silicon Mac, [tools/try-vm.swift](tools/try-vm.swift) starts the same kernel in a small virtual machine. That tests the kernel, the test system and its commands, but not the parts that need the phone.
 

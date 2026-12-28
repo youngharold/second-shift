@@ -19,7 +19,7 @@ These steps worked on one phone (H1511, "Angler VN2") on December 28, 2026.
 - `to-menu` goes to the fastboot menu, without touching the buttons.
 
 ## Good to know
-- After 30 minutes the test system restarts the phone into Android. `touch /tmp/stay` prevents that.
+- After 30 minutes the phone goes back to its fastboot menu. `touch /tmp/stay` prevents that, and `menu_after=SECONDS` on the kernel command line sets another time. So a kernel that runs but has lost its USB port does not strand the phone.
 - `screen` starts the phone's screen. Without a USB cable it starts by itself after about a minute.
 - `caretaker` watches the battery: at 48 °C or without readings it goes back to Android, and when the battery is empty it switches off. Charging itself stays as the phone's start code set it up, so stay near the phone the first few times.
 - `power` shows speed, supply, heat and battery. `speed-test 384000 1555200` checks calculations at these speeds. `battery-test` measures what the phone uses once the cable is out.

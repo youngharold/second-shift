@@ -13,11 +13,20 @@
  *    looks after the battery with the maker's own software
  *  - battery at 4 percent or less and not charging, or at 1 percent or less,
  *    twice in a row: switch off
- *  - after 30 minutes: back to Android, unless /tmp/stay exists
+ *  - after 30 minutes: back to the fastboot menu, where it was started from,
+ *    unless /tmp/stay exists. "menu_after=SECONDS" on the kernel command line
+ *    sets another time. A kernel that runs but has lost its USB port can be
+ *    told nothing any more, and this gets the phone back without a hand on it.
  *  - after 30 minutes without a battery reading for 5 minutes: back to Android
  *
  * The battery is read by a child process, because a hanging driver would hang
  * the reader with it. No answer counts as no reading.
+ *
+ * At work the phone never leaves its cable, and a battery that is always full
+ * ages fastest. So the same child keeps it about half full: it runs the phone
+ * from a full battery until that is down, lets the battery rest while the cable
+ * feeds the phone, and has it charged when it gets low. This only ever makes
+ * charging less. /tmp/no-care leaves the charger alone.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -30,9 +39,11 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/reboot.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <linux/reboot.h>
 #include <linux/watchdog.h>
 
 #define HOT		480	/* tenths of a degree */
@@ -40,6 +51,10 @@
 #define TIME_LIMIT	1800
 #define BLIND_LIMIT	300
 #define READ_EVERY	20
+#define CARE_FULL	62	/* percent: use the battery until it is at ENOUGH */
+#define CARE_ENOUGH	55
+#define CARE_LOW	45	/* charge until it is at ENOUGH */
+#define TO_MENU		(-1)
 
 struct reading { int temp, capacity, current_ma; };
 
@@ -86,13 +101,14 @@ static void feed(void)
 
 static void leave(int how, const char *why)
 {
-	const char *what = how == RB_POWER_OFF ? "switching off" : "back to Android";
+	const char *what = how == RB_POWER_OFF ? "switching off" :
+			   how == TO_MENU ? "to the menu" : "back to Android";
 	char s[120];
 	int f, n;
 
 	say("%s, %s", why, what);
 	if (testing)
-		exit(how == RB_POWER_OFF ? 11 : 10);
+		exit(how == RB_POWER_OFF ? 11 : how == TO_MENU ? 12 : 10);
 	/* The watcher gets some seconds to send a last message */
 	f = open("/tmp/watch/leaving", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (f >= 0) {
@@ -105,7 +121,11 @@ static void leave(int how, const char *why)
 		}
 	}
 	usleep(200000);
-	reboot(how);
+	if (how == TO_MENU)
+		syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+			LINUX_REBOOT_CMD_RESTART2, "bootloader");
+	else
+		reboot(how);
 }
 
 static int read_int(const char *dir, const char *name, int *v)
@@ -126,6 +146,47 @@ static int read_int(const char *dir, const char *name, int *v)
 	return end == s ? -1 : 0;
 }
 
+static const char *care_choice(int capacity, const char *before)
+{
+	static const char charge[] = "auto", rest[] = "inhibit-charge", use[] = "force-discharge";
+
+	if (capacity > CARE_FULL || (!strcmp(before, use) && capacity > CARE_ENOUGH))
+		return use;
+	if (capacity < CARE_LOW || (!strcmp(before, charge) && capacity < CARE_ENOUGH))
+		return charge;
+	return rest;
+}
+
+/* The driver ends "force-discharge" by itself after 10 minutes, so repeat it */
+static void care(const char *dir, int capacity)
+{
+	static const char *before = "";
+	static long when;
+	const char *want;
+	char at_work[200], charger[200];
+	int f;
+
+	snprintf(at_work, sizeof(at_work), "%s/at-work", testing ? dir : "/tmp");
+	snprintf(charger, sizeof(charger), "%s/../charger/charge_behaviour", dir);
+	if (access(at_work, F_OK) || !access("/tmp/no-care", F_OK)) {
+		before = "";
+		return;
+	}
+	want = care_choice(capacity, before);
+	if (want == before && now() - when < 240)
+		return;
+	f = open(charger, O_WRONLY | O_CLOEXEC | (testing ? O_TRUNC : 0));
+	if (f < 0)
+		return;
+	if (write(f, want, strlen(want)) != (ssize_t)strlen(want))
+		say("the charger does not take %s: %s", want, strerror(errno));
+	else if (want != before)
+		say("battery at %d percent, charger: %s", capacity, want);
+	close(f);
+	before = want;
+	when = now();
+}
+
 static void reader(int out, const char *dir, int every)
 {
 	for (;; sleep(every)) {
@@ -140,6 +201,7 @@ static void reader(int out, const char *dir, int every)
 		r.current_ma = ua / 1000;
 		if (write(out, &r, sizeof(r)) != sizeof(r))
 			_exit(1);
+		care(dir, r.capacity);
 	}
 }
 
@@ -173,7 +235,7 @@ int main(int argc, char **argv)
 {
 	const char *battery = "/sys/class/power_supply/battery", *stay = "/tmp/stay";
 	int pipefd[2], hot = 0, empty = 0, every = READ_EVERY, speed = 1;
-	long start, last;
+	long start, last, limit = getenv("menu_after") ? atol(getenv("menu_after")) : 0;
 	pid_t reader_pid = 0;
 
 	if (argc == 4 && !strcmp(argv[1], "test")) {	/* test DIR STAYFILE: a minute per second */
@@ -191,6 +253,8 @@ int main(int argc, char **argv)
 		say("no pipe: %s", strerror(errno));
 		sleep(1);
 	}
+	if (limit <= 0)
+		limit = TIME_LIMIT;
 	start = last = now();
 	if (!testing) {
 		int f = open("/sys/module/angler_safe_start/parameters/started", O_WRONLY | O_CLOEXEC);
@@ -243,12 +307,10 @@ int main(int argc, char **argv)
 				leave(RB_POWER_OFF, "the battery is empty");
 		}
 		t = (now() - start) * speed;
-		if (t >= TIME_LIMIT) {
-			if (access(stay, F_OK))
-				leave(RB_AUTOBOOT, "time is up");
-			if ((now() - last) * speed >= BLIND_LIMIT)
-				leave(RB_AUTOBOOT, "no battery reading");
-		}
+		if (t >= limit && access(stay, F_OK))
+			leave(TO_MENU, "time is up");
+		if (t >= TIME_LIMIT && (now() - last) * speed >= BLIND_LIMIT)
+			leave(RB_AUTOBOOT, "no battery reading");
 		while ((gone = waitpid(-1, NULL, WNOHANG)) > 0) {
 			if (gone == reader_pid)
 				reader_pid = 0;

@@ -1,0 +1,12 @@
+#!/bin/sh
+# draw [SECONDS] [COMMAND]   what the phone uses, in mW, from its battery
+# With a command: before it, and after it. The charger ignores the cable meanwhile.
+b=/sys/class/power_supply/battery; c=/sys/class/power_supply/charger/charge_behaviour
+s=${1:-10}
+one() {
+    for i in $(seq "$s"); do echo "$(cat $b/current_now) $(cat $b/voltage_now)"; sleep 1; done |
+        awk -v n="$1" '{ p=-$1*$2/1e9; s+=p; if (NR==1||p<lo) lo=p; if (NR==1||p>hi) hi=p } END { printf "%-10s %5.0f mW (%.0f to %.0f)\n", n, s/NR, lo, hi }'
+}
+grep -q "\[force" $c || { echo force-discharge >$c; sleep 8; }
+if [ -n "$2" ]; then one before; eval "$2" || echo "the command failed"; sleep 5; one after; else one now; fi
+[ -e /tmp/keep-drawing ] || echo auto >$c

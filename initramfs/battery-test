@@ -1,12 +1,13 @@
 #!/bin/sh
-# battery-test [now]   measure what the phone really uses, from its battery
+# battery-test [wait]   measure what the phone really uses, from its battery
 #
-# On the cable the battery is at rest and shows nothing, so this waits until
-# the cable is out, measures for three minutes and keeps the result in
-# /tmp/battery-test.txt. "now" does not wait.
-b=/sys/class/power_supply/battery; f=/sys/devices/system/cpu/cpu0/cpufreq; out=/tmp/battery-test.txt
-[ "$1" = now ] || while grep -q configured /sys/class/udc/*/state 2>/dev/null; do sleep 2; done
-trap 'rm -f /tmp/busy; echo schedutil >$f/scaling_governor' EXIT
+# On the cable the battery is at rest and shows nothing, so this tells the
+# charger to ignore the cable, measures for three minutes and keeps the result
+# in /tmp/battery-test.txt. "wait" waits until somebody pulls the cable instead.
+c=/sys/class/power_supply/charger/charge_behaviour; b=/sys/class/power_supply/battery; f=/sys/devices/system/cpu/cpu0/cpufreq; out=/tmp/battery-test.txt
+if [ "$1" = wait ]; then while [ "$(cat /sys/class/power_supply/charger/online)" = 1 ]; do sleep 2; done
+else echo force-discharge >$c; fi
+trap 'rm -f /tmp/busy; echo schedutil >$f/scaling_governor; echo auto >$c' EXIT
 trap 'exit 1' INT TERM HUP
 [ -s /tmp/data ] || dd if=/dev/urandom of=/tmp/data bs=1M count=16 2>/dev/null
 
@@ -31,7 +32,7 @@ measure() { # measure NAME CORES_AT_WORK SECONDS
             printf "\n" }' /tmp/samples | tee -a $out
     wait
 }
-{ echo "battery $(cat $b/capacity) %, $(($(cat $b/temp) / 10)) C, cable: $(cat /sys/class/udc/*/state | head -1), Wi-Fi: $(ip -4 -o addr show wlan0 2>/dev/null | grep -c inet), screen: $([ -d /sys/module/panel_samsung_s6e3ha3_angler ] && echo started || echo off)"; } | tee $out
+{ echo "battery $(cat $b/capacity) %, $(($(cat $b/temp) / 10)) C, charger: $(cat /sys/class/power_supply/charger/status), Wi-Fi: $(ip -4 -o addr show wlan0 2>/dev/null | grep -c inet), screen: $([ -d /sys/module/panel_samsung_s6e3ha3_angler ] && echo started || echo off)"; } | tee $out
 speed 768000;  measure "idle, fixed speed (before)" 0 24
 speed auto;    measure "idle, own choice (now)" 0 24
 speed 768000;  measure "four cores busy, 768 MHz (before)" 4 16
