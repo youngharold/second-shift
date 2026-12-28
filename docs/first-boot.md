@@ -23,6 +23,6 @@ These steps worked on one phone (H1511, "Angler VN2") on December 28, 2026.
 - `screen` starts the phone's screen. Without a USB cable it starts by itself after about a minute.
 - `caretaker` watches the battery: at 48 °C or without readings it goes back to Android, and when the battery is empty it switches off. All charging limits stay as the phone's start code set them up, so stay near the phone the first few times.
 - `power` shows speed, supply, heat and battery. `speed-test 384000 1555200` checks calculations at these speeds. `nap 20` sends the whole phone to sleep for 20 seconds; USB goes away meanwhile. `draw` measures what the phone uses, with the cable in: the charger ignores it meanwhile. `draw 10 "some command"` measures before and after a command. `sleep-test` checks that cores wake up in good order.
-- After a crash or a hang the phone goes to its fastboot menu by itself, within about 35 seconds. A start gets 60 seconds. Start the image again, and look in `/tmp/last-crash`.
+- After a crash the phone goes to its fastboot menu by itself within about 15 seconds, after a hang within 35 seconds to two minutes, depending on which of the three watchdogs notices it. It stays there. A start gets 60 seconds. Start the image again, and look in `/tmp/last-crash`.
 - If a core does not start, the kernel refuses to start another one until the phone restarts.
 - `tools/start-test.sh SERIAL out/second-shift.img 4` starts the image four times and checks all cores each time.

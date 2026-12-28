@@ -11,12 +11,10 @@
 # settings and notes where Android had its data. THAT DATA IS GONE THEN. Later
 # versions keep it.
 #
-# It starts the image from memory first. That shows that it works, and that the
-# phone comes to its menu by an orderly way: after a crash, the watchdog in the
-# power chip goes on counting there and could cut the writing short.
+# It starts the image from memory first, to show that it works on this phone.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd); T=${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools; P=$T/fastboot
-[ $# -ge 2 ] || { sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 2; }
 serial=$1; image=$2; erase=${3:-}
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 var() { "$P" -s "$serial" getvar "$1" 2>&1 | sed -n "s/^$1: *//p" | head -1 | tr -d '\r\t '; }

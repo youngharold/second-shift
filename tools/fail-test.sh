@@ -29,7 +29,8 @@ PY
 }
 case "${3:-all}" in *food*|all)
     menu "$1" && { "$here/phone-boot.sh" "$1" "$2" >/dev/null; sleep 3; }
-    "$here/phone-shell.py" --wait 10 "touch /tmp/stay /tmp/no-food2" >/dev/null
+    # It stands still while all cores rest, so one of them gets something to do
+    "$here/phone-shell.py" --wait 10 "touch /tmp/stay /tmp/no-food2; (while :; do :; done) >/dev/null 2>&1 &" >/dev/null
     back "no food for the chip's watchdog, 30 s" "$1" 60
     menu "$1" && { "$here/phone-boot.sh" "$1" "$2" >/dev/null; sleep 3; }
     "$here/phone-shell.py" --wait 10 "touch /tmp/stay /tmp/no-food0" >/dev/null
