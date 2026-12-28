@@ -21,7 +21,9 @@ One step at a time. Each step ends with a measurement, see [results](results.md)
 
 Planned, nothing of it is built yet. The phone lies on its side and is a small Linux computer that anyone can use.
 
-- **By finger:** a tap is a click, a long touch is the right button, two fingers scroll, and a keyboard comes up on the screen. The first candidate is labwc, a small window manager that can treat touch as a mouse.
+It becomes a Linux system of its own, not an existing one put on a phone. The kernel, the first program, the battery care and the watcher are there already. New are a start screen with widgets, made for a finger and for a battery, and a system area that is only read, so that switching it off at any moment does no harm. What others have done well for years is taken from them: the graphics driver, the base of the window manager, the browser.
+
+- **By finger:** a tap is a click, a long touch is the right button, two fingers scroll, and a keyboard comes up on the screen. The first candidate underneath is labwc, a small window manager that can treat touch as a mouse.
 - **The watcher is a window in it, but does not depend on it.** It keeps running underneath, so a desktop that crashes or uses up the memory cannot stop it. Whoever uses the desktop cannot read the Wi-Fi key or the watch list.
 - **A screen for a server or a rack:** a status page or the desktop of another machine, full screen, over Wi-Fi. The first one is a home server with Unraid: disks, temperatures, containers. It only shows, so the phone needs no password for the server.
 - **A second or third display:** the other computer must make an extra screen and send it. How smooth that is on four small cores has to be measured.
