@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 06:16:16 -0600
+Subject: [PATCH] arm64: dts: qcom: angler: Suspend at the lowest speed
+
+The speed stands still during suspend, and the supply and the memory keep
+the level that belongs to it. From 1555 MHz the phone used 125 mW more in
+suspend than from 384 MHz.
+---
+ arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+index 0c976da22..f6c34677f 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
++++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+@@ -966,6 +966,7 @@ opp-384000000 {
+ 			opp-microvolt = <1000000>;
+ 			opp-peak-kBps = <1600000>;
+ 			clock-latency-ns = <300000>;
++			opp-suspend;
+ 		};
+ 
+ 		opp-460800000 {

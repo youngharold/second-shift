@@ -1,6 +1,34 @@
 # Results
 Measured on one phone: Nexus 6P, model H1511, 64 GB ("Angler VN2"), bootloader angler-03.84.
 
+## December 28, 2026, evening: the whole phone sleeps
+`nap 20` freezes all programs, sends every device to sleep, switches off the cores and their cache, and lets the clock in the power chip wake the phone after 20 seconds.
+
+| | Power |
+| --- | --- |
+| Awake, idle, start screen on | 735 to 757 mW |
+| Asleep, from the same start | 596 to 614 mW |
+| At work between two rounds, awake | about 830 mW |
+| At work, asleep | 561 to 578 mW |
+
+The battery meter was read by a small kernel module meanwhile ([power-log](patches.md)), because programs are frozen.
+
+| Can the sleep be trusted? | Result |
+| --- | --- |
+| 12 naps of 3 s and 14 of 2 s in a row, the last 14 with the screen on | all 26 ended by the clock, all four cores back, no warnings |
+| `sleep-test` and `cache-test` right after a nap | 1326 sums and 43 times new data in the cache, 0 wrong |
+| USB, the screen and Wi-Fi afterwards | come back by themselves. The Wi-Fi chip starts anew and joins the network again |
+| Sleep without an alarm, on purpose | the kernel's watchdog restarted the phone, start menu after 93 s |
+
+What was in the way:
+- USB was dead after sleep. Its PHY loses the reference clock and its settings, and nothing gave them back. Now it gets a reset and its old settings.
+- Interconnects and regulators ask the power manager (RPM) for something very late, when its answer could no longer come through. Each of them waited five seconds.
+- The second sleep failed. After the first one the display driver used hardware channels that it had already given back. By the look of the code, that concerns other phones with this display unit (MDP5) as well.
+- The processor kept the speed it happened to have, and with it supply and memory speed: 125 mW more from full speed. Now it goes to 384 MHz first.
+- Without its driver, the display stays as the start code left it and takes 300 mW more, asleep too. Going to work now always starts the driver.
+
+The phone does not nap at work yet. The screen goes dark meanwhile, and joining the Wi-Fi network again costs much of what the sleep saves. And 0.57 W is still a lot for a phone that does nothing: the chip's main supplies and its main clock never go off.
+
 ## December 28, 2026, later: power
 Measured at the battery while the charger is told to ignore the cable, so nobody has to pull it. `draw` does this. Each value is the mean of 12 to 20 fresh samples, on one phone.
 
@@ -23,7 +51,7 @@ Measured at the battery while the charger is told to ignore the cable, so nobody
 
 So USB costs about 75 mW, and the first three nothing that can be measured.
 
-The four cores can also switch off the cache they share (`l2_off`):
+The four cores can also switch off the cache they share. This has been on by default since it ran for 20 minutes at work without a fault, 16128 times (`l2_off=0` leaves the cache on):
 
 | Cache | Power, in turns within one run |
 | --- | --- |

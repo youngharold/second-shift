@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 06:00:11 -0600
+Subject: [PATCH] soc: qcom: Add power-log, to measure during suspend
+
+A program cannot read the battery gauge while it is frozen. This module
+does, from a work queue that is not, and writes the result to the log. It
+also prints how often the RPM saw the processors sleep.
+---
+ drivers/soc/qcom/Kconfig     |   7 +++
+ drivers/soc/qcom/Makefile    |   1 +
+ drivers/soc/qcom/power-log.c | 106 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 114 insertions(+)
+ create mode 100644 drivers/soc/qcom/power-log.c
+
+diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
+index dc4d943a5..53a4066c4 100644
+--- a/drivers/soc/qcom/Kconfig
++++ b/drivers/soc/qcom/Kconfig
+@@ -340,6 +340,13 @@ config QCOM_QMI_TMD
+ 	  TMD messaging and handles QMI communication with remote processors
+ 	  to exchange mitigation state and apply thermal mitigation requests.
+ 
++config QCOM_POWER_LOG
++	tristate "Log the battery power while the system sleeps"
++	depends on ARCH_QCOM && POWER_SUPPLY
++	help
++	  Reads the battery gauge from inside the kernel, also when all programs
++	  are frozen, and writes the result to the log. For measuring only.
++
+ config QCOM_RPM_VOTE
+ 	tristate "Change clock requests to the RPM by hand"
+ 	depends on INTERCONNECT_QCOM_SMD_RPM && DEBUG_FS
+diff --git a/drivers/soc/qcom/Makefile b/drivers/soc/qcom/Makefile
+index 4d61c2965..85031bf12 100644
+--- a/drivers/soc/qcom/Makefile
++++ b/drivers/soc/qcom/Makefile
+@@ -43,4 +43,5 @@ obj-$(CONFIG_QCOM_INLINE_CRYPTO_ENGINE)	+= qcom_ice.o
+ obj-$(CONFIG_QCOM_PBS) +=	qcom-pbs.o
+ obj-$(CONFIG_QCOM_UBWC_CONFIG) += ubwc_config.o
+ obj-$(CONFIG_QCOM_RPM_VOTE)	+= rpm-vote.o
++obj-$(CONFIG_QCOM_POWER_LOG)	+= power-log.o
+ obj-$(CONFIG_QCOM_ANGLER_SAFE_START) += angler-safe-start.o
+diff --git a/drivers/soc/qcom/power-log.c b/drivers/soc/qcom/power-log.c
+new file mode 100644
+index 000000000..da96d9a72
+--- /dev/null
++++ b/drivers/soc/qcom/power-log.c
+@@ -0,0 +1,106 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Measure what a Qualcomm phone uses while all programs are frozen
++ *
++ *   insmod power-log.ko samples=12 ms=1500
++ *
++ * A program cannot look at the battery gauge during suspend. This does, from a
++ * work queue that is not frozen, and writes the result to the kernel log. It
++ * also prints how often each processor in the chip told the RPM that it sleeps,
++ * and how often the RPM could stop the main clock. For measuring only.
++ */
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/power_supply.h>
++#include <linux/workqueue.h>
++
++static unsigned int samples = 12;
++module_param(samples, uint, 0444);
++static unsigned int ms = 1500;
++module_param(ms, uint, 0444);
++
++/* As in rpm_master_stats.c. MSM8994 keeps them in the message RAM. */
++#define MASTER_STATS		0xfc428150
++#define MASTER_STEP		0xa00
++
++struct master_stats {
++	u32 active_cores, num_shutdowns;
++	u64 shutdown_req, wakeup_idx, bringup_req, bringup_ack;
++	u32 wakeup_reason, last_sleep_trans_dur, last_wake_trans_dur;
++	u32 xo_count;
++	u64 xo_last_enter, last_exit, xo_total_dur;
++} __packed;
++
++static struct power_supply *battery;
++static int count, fresh, last, lo, hi;
++static s64 sum;
++
++static void masters(const char *when)
++{
++	static const char * const names[] = { "processors", "modem", "audio" };
++
++	for (int i = 0; i < ARRAY_SIZE(names); i++) {
++		void __iomem *reg = ioremap(MASTER_STATS + i * MASTER_STEP, sizeof(struct master_stats));
++		struct master_stats s;
++
++		if (!reg)
++			return;
++		memcpy_fromio(&s, reg, sizeof(s));
++		iounmap(reg);
++		pr_info("power-log: %s: %s: active cores %#x, slept %u times, main clock stopped %u times\n",
++			when, names[i], s.active_cores, s.num_shutdowns, s.xo_count);
++	}
++}
++
++static void look(struct work_struct *work)
++{
++	union power_supply_propval i, v;
++	int mw, ret;
++
++	ret = power_supply_get_property(battery, POWER_SUPPLY_PROP_CURRENT_NOW, &i);
++	if (!ret)
++		ret = power_supply_get_property(battery, POWER_SUPPLY_PROP_VOLTAGE_NOW, &v);
++	if (ret) {
++		pr_warn("power-log: no answer from the gauge: %d\n", ret);
++	} else {
++		mw = div_s64(-(s64)i.intval * v.intval, 1000000000);
++		fresh += i.intval != last;
++		last = i.intval;
++		lo = count ? min(lo, mw) : mw;
++		hi = count ? max(hi, mw) : mw;
++		sum += mw;
++		count++;
++		pr_info("power-log: %d mW\n", mw);
++	}
++	if (count < samples && !ret) {
++		queue_delayed_work(system_unbound_wq, to_delayed_work(work), msecs_to_jiffies(ms));
++		return;
++	}
++	if (count)
++		pr_info("power-log: mean %d mW (%d to %d, %d fresh of %d)\n",
++			(int)div_s64(sum, count), lo, hi, fresh, count);
++	masters("end");
++}
++static DECLARE_DELAYED_WORK(work, look);
++
++static int __init power_log_init(void)
++{
++	battery = power_supply_get_by_name("battery");
++	if (!battery)
++		return -ENODEV;
++	masters("start");
++	queue_delayed_work(system_unbound_wq, &work, msecs_to_jiffies(ms));
++	return 0;
++}
++module_init(power_log_init);
++
++static void __exit power_log_exit(void)
++{
++	cancel_delayed_work_sync(&work);
++	power_supply_put(battery);
++}
++module_exit(power_log_exit);
++
++MODULE_DESCRIPTION("Battery power while the system sleeps, for measuring");
++MODULE_LICENSE("GPL");

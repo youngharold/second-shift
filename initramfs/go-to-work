@@ -9,4 +9,6 @@
 [ -e /sys/class/net/wlan0 ] || wifi-start || exit 1
 mkdir -p /tmp/watch
 touch /tmp/at-work /tmp/stay
+# Without its driver the display stays as the bootloader left it: 300 mW more
+screen >/dev/null
 echo "at work"

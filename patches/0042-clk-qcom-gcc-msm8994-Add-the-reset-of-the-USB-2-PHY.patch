@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 06:00:11 -0600
+Subject: [PATCH] clk: qcom: gcc-msm8994: Add the reset of the USB 2 PHY
+
+Its reference clock stops during suspend, and it needs a reset to start
+again. The address is that of USB2_HS_PHY_ONLY_BCR in Google's angler kernel
+(clock-gcc-8994.c).
+
+The master clock of the controller does not report off when suspend stops
+it, which printed a warning each time. The power domain is switched off
+right after it, and the registers show that it was: do not wait for the
+report.
+---
+ drivers/clk/qcom/gcc-msm8994.c               | 3 +++
+ include/dt-bindings/clock/qcom,gcc-msm8994.h | 1 +
+ 2 files changed, 4 insertions(+)
+
+diff --git a/drivers/clk/qcom/gcc-msm8994.c b/drivers/clk/qcom/gcc-msm8994.c
+index 77234b16f..2d359d1a3 100644
+--- a/drivers/clk/qcom/gcc-msm8994.c
++++ b/drivers/clk/qcom/gcc-msm8994.c
+@@ -2210,6 +2210,8 @@ static struct clk_branch gcc_usb2_hs_phy_sleep_clk = {
+ 
+ static struct clk_branch gcc_usb30_master_clk = {
+ 	.halt_reg = 0x03c8,
++	/* Does not report off while the power domain is on */
++	.halt_check = BRANCH_HALT_VOTED,
+ 	.clkr = {
+ 		.enable_reg = 0x03c8,
+ 		.enable_mask = BIT(0),
+@@ -2641,6 +2643,7 @@ static const struct qcom_reset_map gcc_msm8994_resets[] = {
+ 	[PCIE_PHY_1_RESET] = { 0x1b98 },
+ 	[PCIE_1_PIPE_RESET] = { 0x1b94 },
+ 	[QUSB2_PHY_RESET] = { 0x04b8 },
++	[USB2_HS_PHY_RESET] = { 0x04b0 },
+ };
+ 
+ static const struct regmap_config gcc_msm8994_regmap_config = {
+diff --git a/include/dt-bindings/clock/qcom,gcc-msm8994.h b/include/dt-bindings/clock/qcom,gcc-msm8994.h
+index 9a89f3526..8bb9df7f9 100644
+--- a/include/dt-bindings/clock/qcom,gcc-msm8994.h
++++ b/include/dt-bindings/clock/qcom,gcc-msm8994.h
+@@ -176,5 +176,6 @@
+ #define QUSB2_PHY_RESET			4
+ #define MSS_RESET				5
+ #define PCIE_1_PIPE_RESET 6
++#define USB2_HS_PHY_RESET		7
+ 
+ #endif

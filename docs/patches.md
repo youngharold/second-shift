@@ -43,3 +43,10 @@ They go on top of Linux 7.4 and the 20 patches of [angler-mainline](https://gith
 | [0038](../patches/0038-power-supply-pmi8994-fg-Ask-for-access-once-per-read.patch) | this project | power: supply: pmi8994-fg: Ask for access once per reading |
 | [0039](../patches/0039-wifi-brcmfmac-Make-the-power-save-timeout-adjustable.patch) | this project | wifi: brcmfmac: Make the power save timeout adjustable |
 | [0040](../patches/0040-cpuidle-msm8994-Let-the-last-core-send-the-L2-cache-.patch) | this project | cpuidle: msm8994: Let the last core send the L2 cache to sleep |
+| [0041](../patches/0041-rpmsg-qcom_smd-Keep-the-interrupt-on-during-suspend.patch) | this project | rpmsg: qcom_smd: Keep the interrupt on during suspend |
+| [0042](../patches/0042-clk-qcom-gcc-msm8994-Add-the-reset-of-the-USB-2-PHY.patch) | this project | clk: qcom: gcc-msm8994: Add the reset of the USB 2 PHY |
+| [0043](../patches/0043-usb-dwc3-qcom-legacy-Bring-the-PHY-of-MSM8994-back-a.patch) | this project | usb: dwc3: qcom-legacy: Bring the PHY of MSM8994 back after suspend |
+| [0044](../patches/0044-arm64-dts-qcom-angler-Give-USB-the-reset-of-its-PHY.patch) | this project | arm64: dts: qcom: angler: Give USB the reset of its PHY |
+| [0045](../patches/0045-soc-qcom-Add-power-log-to-measure-during-suspend.patch) | this project | soc: qcom: Add power-log, to measure during suspend |
+| [0046](../patches/0046-arm64-dts-qcom-angler-Suspend-at-the-lowest-speed.patch) | this project | arm64: dts: qcom: angler: Suspend at the lowest speed |
+| [0047](../patches/0047-drm-msm-mdp5-Assign-the-pipes-anew-after-suspend.patch) | this project | drm/msm/mdp5: Assign the pipes anew after suspend |

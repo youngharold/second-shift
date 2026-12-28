@@ -19,15 +19,15 @@ yet, and mark what runs without RCU.
  1 file changed, 165 insertions(+), 25 deletions(-)
 
 diff --git a/drivers/cpuidle/cpuidle-msm8994.c b/drivers/cpuidle/cpuidle-msm8994.c
-index 327daa144..49bf41e55 100644
+index 327daa144..97e3a9853 100644
 --- a/drivers/cpuidle/cpuidle-msm8994.c
 +++ b/drivers/cpuidle/cpuidle-msm8994.c
 @@ -11,6 +11,10 @@
   * just keeps the contents. The third one switches the core off. Its registers
   * are gone then, the secure firmware starts it again at cpu_resume().
   *
-+ * The L2 cache has such a controller, too. With l2_off set, the last core that
-+ * goes off sends it to sleep as well, unless one of them has to be back soon.
++ * The L2 cache has such a controller, too. The last core that goes off sends it
++ * to sleep as well, unless one of them has to be back soon or l2_off is unset.
 + * The firmware writes its contents to memory first.
 + *
   * Sequences and voltages are those of Google's angler kernel
@@ -86,7 +86,7 @@ index 327daa144..49bf41e55 100644
 +static unsigned int l2_votes;	/* cores that are off, or about to be */
 +static bool l2_down;
 +
-+static bool l2_off;
++static bool l2_off = true;
 +module_param(l2_off, bool, 0644);
 +MODULE_PARM_DESC(l2_off, "Switch the L2 cache off as well when all cores are off");
 +

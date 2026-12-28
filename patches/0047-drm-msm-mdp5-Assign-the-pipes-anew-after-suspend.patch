@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 06:18:56 -0600
+Subject: [PATCH] drm/msm/mdp5: Assign the pipes anew after suspend
+
+Resume commits a copy of the plane states from before suspend. They still
+name their pipes, so none was assigned, although suspend had released them
+together with their SMP blocks. The next suspend failed:
+
+  WARNING: mdp5_pipe.c:138 at mdp5_pipe_release+0x94/0xd8
+  mdp5_plane_atomic_check+0x340/0x394
+  drm_atomic_helper_disable_all+0x74/0x174
+  msm_kms_pm_prepare+0x24/0x38
+---
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
+index 7e878c698..2ff990fea 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
+@@ -172,6 +172,13 @@ static int mdp5_plane_atomic_check_with_state(struct drm_crtc_state *crtc_state,
+ 	DBG("%s: check (%d -> %d)", plane->name,
+ 			plane_enabled(old_state), plane_enabled(state));
+ 
++	/*
++	 * A state from before suspend still names its pipes. They were released
++	 * when suspend disabled the plane, and their SMP blocks with them.
++	 */
++	if (!to_mdp5_plane_state(old_state)->hwpipe)
++		mdp5_state->hwpipe = mdp5_state->r_hwpipe = NULL;
++
+ 	max_width = config->hw->lm.max_width << 16;
+ 	max_height = config->hw->lm.max_height << 16;
+ 

@@ -6,7 +6,8 @@
  * the battery, and it feeds two watchdogs: when the kernel or this program
  * hangs, the phone restarts by itself within half a minute. The one in the
  * hardware catches a kernel that spins. Its counter stands still while all
- * cores sleep, so the kernel's own one is there for everything quiet.
+ * cores sleep, so the kernel's own one is there for everything quiet. That one
+ * also counts while the whole phone sleeps (see nap), so it waits 90 seconds.
  *
  * Rules, all of them checked here and nowhere else:
  *  - battery at 48 degrees or more, twice in a row: back to Android, which
@@ -311,7 +312,7 @@ int main(int argc, char **argv)
 
 			name[13] += i;
 			dog[i] = open(name, O_WRONLY | O_CLOEXEC);
-			t = 30;
+			t = i ? 90 : 30;
 			if (dog[i] >= 0 && !ioctl(dog[i], WDIOC_SETTIMEOUT, &t))
 				say("watchdog %d on, %d s", i, t);
 			else

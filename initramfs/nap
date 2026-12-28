@@ -1,0 +1,21 @@
+#!/bin/sh
+# nap SECONDS [TIMES] [AWAKE]   the whole phone sleeps, and its clock wakes it up.
+# So does the power button. TIMES in a row, with AWAKE seconds in between.
+# At most 60 seconds: the kernel's watchdog goes on counting, on purpose. A phone
+# that does not wake up restarts after 90 seconds.
+s=${1:-10}; times=${2:-1}; awake=${3:-2}
+rtc=/sys/class/rtc/rtc0; ok=0; short=0
+[ "$s" -ge 2 ] && [ "$s" -le 60 ] || { echo "nap: 2 to 60 seconds"; exit 1; }
+up() { read -r u _ </proc/uptime; echo "${u%.*}"; }
+i=0
+while [ $i -lt "$times" ]; do
+    [ $i -gt 0 ] && sleep "$awake"
+    i=$((i + 1)); t=$(up)
+    echo 0 >$rtc/wakealarm
+    echo "+$s" >$rtc/wakealarm || { echo "nap: the clock takes no alarm"; exit 1; }
+    echo freeze >/sys/power/state || { echo "nap: no sleep, something was in the way"; continue; }
+    # An alarm that rang says so by being gone
+    if [ -z "$(cat $rtc/wakealarm)" ]; then ok=$((ok + 1)); else short=$((short + 1)); echo 0 >$rtc/wakealarm; fi
+    echo "nap $i: $(($(up) - t)) s"
+done
+echo "$ok of $times naps ended by the clock, $short earlier, cores online: $(cat /sys/devices/system/cpu/online)"

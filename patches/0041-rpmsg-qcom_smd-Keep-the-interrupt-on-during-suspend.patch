@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 06:00:10 -0600
+Subject: [PATCH] rpmsg: qcom_smd: Keep the interrupt on during suspend
+
+Interconnects and regulators still send requests to the RPM in the noirq
+phase of suspend and wait for the answer. With the interrupt off, each of
+them waits five seconds for nothing:
+
+  qcom_icc_rpm_smd_send slv 0 error -110
+
+glink-rpm has the flag for the same reason.
+---
+ drivers/rpmsg/qcom_smd.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/rpmsg/qcom_smd.c b/drivers/rpmsg/qcom_smd.c
+index 7dbe1c6ef..00153a0a8 100644
+--- a/drivers/rpmsg/qcom_smd.c
++++ b/drivers/rpmsg/qcom_smd.c
+@@ -1419,7 +1419,7 @@ static int qcom_smd_parse_edge(struct device *dev,
+ 	}
+ 
+ 	ret = devm_request_irq(dev, irq,
+-			       qcom_smd_edge_intr, IRQF_TRIGGER_RISING,
++			       qcom_smd_edge_intr, IRQF_TRIGGER_RISING | IRQF_NO_SUSPEND,
+ 			       node->name, edge);
+ 	if (ret) {
+ 		dev_err(dev, "failed to request smd irq\n");

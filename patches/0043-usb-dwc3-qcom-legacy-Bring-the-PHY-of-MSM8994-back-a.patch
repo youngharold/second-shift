@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 06:00:11 -0600
+Subject: [PATCH] usb: dwc3: qcom-legacy: Bring the PHY of MSM8994 back after
+ suspend
+
+The port was dead after suspend. The PHY had lost its reference clock, and
+the registers that set it up had lost their contents with the power domain.
+
+Keep the registers, reset the PHY like Google's angler kernel does in
+msm_hsphy_reset(), and write them again.
+---
+ drivers/usb/dwc3/dwc3-qcom-legacy.c | 32 +++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/drivers/usb/dwc3/dwc3-qcom-legacy.c b/drivers/usb/dwc3/dwc3-qcom-legacy.c
+index 189f5447a..897621038 100644
+--- a/drivers/usb/dwc3/dwc3-qcom-legacy.c
++++ b/drivers/usb/dwc3/dwc3-qcom-legacy.c
+@@ -29,6 +29,8 @@
+ #define UTMI_OTG_VBUS_VALID			BIT(20)
+ #define SW_SESSVLD_SEL				BIT(28)
+ 
++#define QSCRATCH_PARAMETER_OVERRIDE		0x14
++#define QSCRATCH_HS_PHY_CTRL_COMMON		0xec
+ #define QSCRATCH_SS_PHY_CTRL			0x30
+ #define LANE0_PWR_PRESENT			BIT(24)
+ 
+@@ -70,6 +72,15 @@ struct dwc3_qcom_port {
+ 	enum usb_device_speed	usb2_speed;
+ };
+ 
++/*
++ * On MSM8994 these lose their contents with the power domain. The bootloader
++ * has set them up, and there is no PHY driver that could do it again.
++ */
++static const u16 kept_regs[] = {
++	QSCRATCH_GENERAL_CFG, QSCRATCH_HS_PHY_CTRL, QSCRATCH_PARAMETER_OVERRIDE,
++	QSCRATCH_SS_PHY_CTRL, QSCRATCH_HS_PHY_CTRL_COMMON,
++};
++
+ struct dwc3_qcom {
+ 	struct device		*dev;
+ 	void __iomem		*qscratch_base;
+@@ -86,6 +97,8 @@ struct dwc3_qcom {
+ 	struct notifier_block	host_nb;
+ 
+ 	enum usb_dr_mode	mode;
++	u32			saved[ARRAY_SIZE(kept_regs)];
++	bool			restore;
+ 	bool			is_suspended;
+ 	bool			pm_suspended;
+ 	struct icc_path		*icc_path_ddr;
+@@ -437,6 +450,9 @@ static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
+ 			dev_err(qcom->dev, "port-%d HS-PHY not in L2\n", i + 1);
+ 	}
+ 
++	for (i = 0; qcom->restore && i < ARRAY_SIZE(kept_regs); i++)
++		qcom->saved[i] = readl(qcom->qscratch_base + kept_regs[i]);
++
+ 	for (i = qcom->num_clocks - 1; i >= 0; i--)
+ 		clk_disable_unprepare(qcom->clks[i]);
+ 
+@@ -459,6 +475,8 @@ static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
+ 	return 0;
+ }
+ 
++static void dwc3_qcom_select_utmi_clk(struct dwc3_qcom *qcom);
++
+ static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
+ {
+ 	int ret;
+@@ -483,6 +501,19 @@ static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
+ 	if (ret)
+ 		dev_warn(qcom->dev, "failed to enable interconnect: %d\n", ret);
+ 
++	/* The PHY has lost its reference clock. Only a reset starts it again. */
++	if (qcom->restore) {
++		reset_control_assert(qcom->resets);
++		usleep_range(1000, 1200);
++		reset_control_deassert(qcom->resets);
++		usleep_range(2000, 2200);
++	}
++
++	for (i = 0; qcom->restore && i < ARRAY_SIZE(kept_regs); i++)
++		writel(qcom->saved[i], qcom->qscratch_base + kept_regs[i]);
++	if (qcom->restore)
++		dwc3_qcom_select_utmi_clk(qcom);
++
+ 	/* Clear existing events from PHY related to L2 in/out */
+ 	for (i = 0; i < qcom->num_ports; i++) {
+ 		dwc3_qcom_setbits(qcom->qscratch_base,
+@@ -803,6 +834,7 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
+ 		goto depopulate;
+ 
+ 	qcom->mode = usb_get_dr_mode(&qcom->dwc3->dev);
++	qcom->restore = of_device_is_compatible(np, "qcom,msm8994-dwc3");
+ 
+ 	/* enable vbus override for device mode */
+ 	if (qcom->mode != USB_DR_MODE_HOST)

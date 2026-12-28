@@ -23,7 +23,8 @@ docker run --rm --network none --cpus "$cpus" --memory 8g -v "$PWD:/work:ro" -v 
     $m -j"$j" Image qcom/msm8994-huawei-angler-rev-101.dtb
     mods="drivers/gpu/drm/panel/panel-samsung-s6e3ha3-angler.ko
         drivers/phy/qualcomm/phy-qcom-msm8994-pcie.ko
-        drivers/soc/qcom/rpm-vote.ko"
+        drivers/soc/qcom/rpm-vote.ko
+        drivers/soc/qcom/power-log.ko"
     $m -j"$j" $mods
     k=$(mktemp -d); cp $o/arch/arm64/boot/Image $k/Image
     cp $o/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dtb $k/angler.dtb
