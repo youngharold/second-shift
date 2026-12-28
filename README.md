@@ -15,7 +15,8 @@ It is the first device of [BytesOS](https://github.com/youngharold/bytesos), an 
 | Speed | fixed at 768 MHz | 384 to 1555 MHz, chosen by the kernel |
 | Heat sensors | power chip only | one in each core, slows down at 75 °C |
 | Power when idle, screen off | 1.2 W | 0.8 W |
-| Power at work, with Wi-Fi and the screen on | 1.3 W with the first version | 0.85 W |
+| Power at work with Wi-Fi, the screen left as the bootloader set it | 1.3 W with the first version | 0.85 W |
+| Power at work with Wi-Fi and our own picture on the screen | not measured | 1.05 W |
 | Power with the whole phone asleep, until its own clock wakes it | not tried | 0.27 W |
 | Battery | not read | read, and at work kept about half full, so that it ages slowly |
 | Wi-Fi | not set up | WPA2, about 200 Mbit/s, comes back by itself |
