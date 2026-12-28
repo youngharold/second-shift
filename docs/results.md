@@ -29,7 +29,7 @@ The motion sensor of this phone is not connected to the main processor. It is be
 - A report counts as sent when it is in line, not when the computer has fetched it. So a key could have stayed pressed. Now the release is repeated until the computer has taken it.
 
 ### How full is full
-The owner can now say on the start screen where charging stops. The rules went through 19 more steps with made-up readings. On the phone itself only the way down has been seen so far, because its battery was fuller than any limit that was tried.
+The owner can now say on the start screen where charging stops. The rules went through 17 more steps with made-up readings. On the phone itself only the way down has been seen so far, because its battery was fuller than any limit that was tried.
 
 ## December 28, 2026, night: it stays, and sleeps on half the power
 | Installed on the phone's own storage | Result |
