@@ -24,6 +24,7 @@ until why=$(storage 2>&1); do
     i=$((i + 1)); [ $i -ge 10 ] && { say "$why"; exit 1; }
     sleep 5
 done
+[ -z "$why" ] || say "$why"
 n=$(($(number /data/starts) + 1)); total=$(($(number /data/total) + 1))
 write /data/total "$total"
 
@@ -32,13 +33,17 @@ slot=/data/logs/$((total % 8)); mkdir -p "$slot"; rm -f "${slot:?}"/*
 cp /tmp/last-crash/* "$slot/" 2>/dev/null
 echo "before start $total" >"$slot/which"
 
-if [ "$n" -gt 3 ]; then
-    write /data/starts 0
+# When nothing can be written, nothing can be counted. Then it works all the
+# same, and the note for the menu stays: a crash ends there
+if [ "$n" -gt 3 ] && write /data/starts 0; then
     say "three starts in a row ended badly, to the menu"
     sleep 1; to-menu
 fi
-write /data/starts "$n" || { say "cannot count the starts"; exit 1; }
-devmem 0xfe87f65c 32 0x77665501 2>/dev/null
+if write /data/starts "$n"; then
+    devmem 0xfe87f65c 32 0x77665501 2>/dev/null
+else
+    say "cannot count the starts"
+fi
 touch /tmp/at-home
 say "start $total from the phone's own storage"
 
@@ -50,20 +55,24 @@ umask 022
 # The other cores first. If that hangs, work without them
 i=0
 until [ -e /tmp/setup-done ] || [ $i -ge 60 ]; do sleep 1; i=$((i + 1)); done
-i=0
-until go-to-work >/tmp/go.log 2>&1; do
-    say "not at work: $(tail -1 /tmp/go.log)"
-    i=$((i + 1)); [ $i -ge 5 ] && break
-    sleep 30
-done
 touch /tmp/stay
+# On its own, so that the hour below also counts when this hangs
+(
+    i=0
+    until go-to-work >/tmp/go.log 2>&1; do
+        say "not at work: $(tail -1 /tmp/go.log)"
+        i=$((i + 1)); [ $i -ge 5 ] && break
+        sleep 30
+    done
+) &
 
 counted=1; quiet=0; minutes=0
 patience=$(number /data/patience); [ "$patience" -ge 60 ] || patience=60
 while sleep 60; do
     minutes=$((minutes + 1)); quiet=$((quiet + 1))
-    [ $counted = 1 ] && [ $minutes -ge 10 ] && {
-        if write /data/starts 0; then counted=0; else mount -o remount,rw /data; say "cannot write to the storage"; fi
+    [ $counted = 1 ] && [ $((minutes % 10)) = 0 ] && {
+        # After a fault, only opening it anew makes it take writing again
+        if storage >/dev/null 2>&1 && write /data/starts 0; then counted=0; else umount /data; say "cannot write to the storage"; fi
     }
     # The watcher leaves this note each time it has reached the internet
     if [ -e /tmp/watch/online ]; then

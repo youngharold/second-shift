@@ -24,5 +24,6 @@ field() { dd if="/dev/$mine" bs=1 skip="$1" count="$2" 2>/dev/null; }
     { echo "storage: this area is not ours, left alone"; exit 1; }
 mkdir -p /data
 mount -t ext4 -o noatime,nodev,nosuid,noexec,errors=remount-ro "/dev/$mine" /data || { echo "storage: cannot open $mine"; exit 1; }
-# A broken file system opens too, but then it takes no writing
-echo ok >/data/try.new && mv /data/try.new /data/try || { echo "storage: $mine cannot be written"; umount /data; exit 1; }
+# A broken file system opens too, but then it takes no writing. The settings can
+# still be read, and that is enough to work
+echo ok >/data/try.new && mv /data/try.new /data/try || echo "storage: $mine cannot be written"

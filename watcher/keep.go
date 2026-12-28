@@ -141,17 +141,22 @@ func (w *Watcher) save() {
 	}
 }
 
-// keepNotes saves every ten minutes, and soon after something has happened.
+// keepNotes saves every ten minutes, and soon after something has happened or a
+// message has been sent.
 func (w *Watcher) keepNotes() {
 	last := time.Now()
 	var seen time.Time
+	unsent := 0
 	for ; ; time.Sleep(saveCheck) {
-		newest := w.newest()
-		if time.Since(last) < saveEvery && newest.Equal(seen) {
+		newest, n := w.newest(), 0
+		if w.tell != nil {
+			n = len(w.tell.waiting())
+		}
+		if time.Since(last) < saveEvery && newest.Equal(seen) && n == unsent {
 			continue
 		}
 		w.save()
-		last, seen = time.Now(), newest
+		last, seen, unsent = time.Now(), newest, n
 	}
 }
 

@@ -25,6 +25,7 @@ A newer version later: `tools/install.sh SERIAL IMAGE`. The phone may be at work
 - Three starts in a row that crash within ten minutes: the fourth ends in the fastboot menu, where a computer can take over.
 - It runs, but cannot reach the internet for an hour: it starts again, then after two, four and six hours. `touch /tmp/hands-off` stops that while you work on it.
 - Battery at 48 °C: work, radio, screen and charging stop until it is down to 42 °C, then the phone starts again. At 55 °C it switches off.
+- The storage takes no more writing: it works all the same, but keeps no notes, and a crash ends in the fastboot menu.
 - Battery empty, because the power was gone for long: it switches off. Whether it switches itself on when the power returns has not been tried.
 
 ## Back to Android

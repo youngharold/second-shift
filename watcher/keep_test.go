@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,5 +109,21 @@ func TestUnsentMessagesSurvive(t *testing.T) {
 	w2.recallFrom(file)
 	if q := w2.tell.waiting(); len(q) != 2 || q[0].Text != "site: gone" || q[1].Text != "newer" {
 		t.Fatalf("waiting: %v", q)
+	}
+}
+
+func TestMessageOnItsWayIsNotForgotten(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "url")
+	os.WriteFile(file, []byte("not an address"), 0o600)
+	tl := newTeller(file, "test")
+	tl.sending = []Event{{Text: "on its way"}}
+	tl.add(Event{Text: "waits"})
+	if q := tl.waiting(); len(q) != 2 || q[0].Text != "on its way" {
+		t.Fatalf("waiting: %v", q)
+	}
+	tl.sending = nil
+	tl.round(context.Background(), time.Now())
+	if q := tl.waiting(); len(q) != 1 || tl.sending != nil {
+		t.Fatalf("after a failure: %v, sending %v", q, tl.sending)
 	}
 }

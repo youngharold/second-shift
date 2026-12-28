@@ -5,7 +5,8 @@ mkdir -p /t /data /tmp/watch
 for c in $(busybox --list); do ln -sf "$(command -v busybox)" "/t/$c" 2>/dev/null; done
 rm -f /t/reboot /t/storage /t/devmem /t/to-menu /t/go-to-work /t/sleep
 printf '#!/bin/sh\necho "RESTART" >>/tmp/out; kill $PPID\n' >/t/reboot
-printf '#!/bin/sh\nexit 0\n' | tee /t/storage /t/devmem /t/go-to-work >/dev/null
+printf '#!/bin/sh\nexit 0\n' | tee /t/storage /t/go-to-work >/dev/null
+printf '#!/bin/sh\necho "(crash starts it again)" >>/tmp/out\n' >/t/devmem
 printf '#!/bin/sh\necho "MENU" >>/tmp/out; kill $PPID\n' >/t/to-menu
 # Each "minute" may bring the note of the watcher: /tmp/plan holds a pattern, one letter per minute
 printf '#!/bin/sh\n[ "$1" = 60 ] || exit 0\nn=$(cat /tmp/min 2>/dev/null || echo 0); n=$((n+1)); echo $n >/tmp/min\n[ $n -gt 900 ] && kill $PPID\n[ "$(cut -c$n /tmp/plan)" = o ] && touch /tmp/watch/online\nexit 0\n' >/t/sleep
@@ -23,3 +24,5 @@ echo "online every minute: $(run "$(yes o | head -1200 | tr -d '\n')")"
 echo "hands off:           $(run x /tmp/hands-off)"
 echo 3 >/data/starts; echo "after 3 bad starts:  $(run x)"
 echo 2 >/data/starts; echo "after 2 bad starts:  $(run "$(yes o | head -1200 | tr -d '\n')")"
+mkdir /data/starts.new; echo 3 >/data/starts; echo "storage takes no writing: $(run x)"; rmdir /data/starts.new
+printf '#!/bin/sh\nexec /bin/sleep 3 >/dev/null 2>&1\n' >/t/go-to-work; echo 0 >/data/starts; rm -f /data/patience; echo "going to work hangs:  $(run x)"

@@ -16,3 +16,14 @@ One step at a time. Each step ends with a measurement, see [results](results.md)
 - Voltages come from the phone's own original files, never from a similar phone.
 - A new kernel starts from memory first. It is written to the phone only after it has run for a while.
 - No change to charging without a hard limit on voltage, current and heat.
+
+## A desktop to touch
+
+Planned, nothing of it is built yet. The phone lies on its side and is a small Linux computer that anyone can use.
+
+- **By finger:** a tap is a click, a long touch is the right button, two fingers scroll, and a keyboard comes up on the screen. The first candidate is labwc, a small window manager that can treat touch as a mouse.
+- **The watcher is a window in it, but does not depend on it.** It keeps running underneath, so a desktop that crashes or uses up the memory cannot stop it. Whoever uses the desktop cannot read the Wi-Fi key or the watch list.
+- **A screen for a server or a rack:** a status page or the desktop of another machine, full screen, over Wi-Fi. The first one is a home server with Unraid: disks, temperatures, containers. It only shows, so the phone needs no password for the server.
+- **A second or third display:** the other computer must make an extra screen and send it. How smooth that is on four small cores has to be measured.
+- **For other old phones too:** the desktop, the watcher and the server screen know nothing about this phone. What belongs to one model (kernel, battery limits, screen size, start area) stays in its own place, so that somebody with another phone only has to replace that part. Each model still needs its own working kernel first.
+- **To find out first:** touch and the graphics chip on this kernel, the memory a browser leaves free, the power it takes, and a screen that switches off when nobody uses it, because this kind of panel wears out.

@@ -29,6 +29,7 @@ type Teller struct {
 	file    string
 	title   string
 	queue   []Event
+	sending []Event // on the way right now, nobody knows yet whether it arrives
 	sent    []time.Time
 	failing time.Time // since when messages do not get through
 	wait    time.Duration
@@ -64,7 +65,7 @@ func (t *Teller) trouble() string {
 func (t *Teller) waiting() []Event {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return slices.Clone(t.queue)
+	return append(slices.Clone(t.sending), t.queue...)
 }
 
 func (t *Teller) take() []Event {
@@ -106,13 +107,14 @@ func (t *Teller) round(ctx context.Context, now time.Time) {
 		t.mu.Unlock()
 		return
 	}
-	t.queue = nil
+	t.queue, t.sending = nil, list
 	t.mu.Unlock()
 
 	err := t.send(ctx, list)
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.sending = nil
 	switch {
 	case errors.Is(err, fs.ErrNotExist): // no address, nobody to tell
 		t.failing = time.Time{}
