@@ -50,3 +50,7 @@ They go on top of Linux 7.4 and the 20 patches of [angler-mainline](https://gith
 | [0045](../patches/0045-soc-qcom-Add-power-log-to-measure-during-suspend.patch) | this project | soc: qcom: Add power-log, to measure during suspend |
 | [0046](../patches/0046-arm64-dts-qcom-angler-Suspend-at-the-lowest-speed.patch) | this project | arm64: dts: qcom: angler: Suspend at the lowest speed |
 | [0047](../patches/0047-drm-msm-mdp5-Assign-the-pipes-anew-after-suspend.patch) | this project | drm/msm/mdp5: Assign the pipes anew after suspend |
+| [0048](../patches/0048-drm-msm-mdp5-Switch-off-the-clocks-during-system-sle.patch) | this project | drm/msm/mdp5: Switch off the clocks during system sleep |
+| [0049](../patches/0049-drm-msm-mdss-Give-up-the-performance-level-during-sy.patch) | this project | drm/msm: mdss: Give up the performance level during system sleep |
+| [0050](../patches/0050-arm64-dts-qcom-angler-Let-VDD_CX-follow-what-is-need.patch) | this project | arm64: dts: qcom: angler: Let VDD_CX follow what is needed |
+| [0051](../patches/0051-watchdog-qcom-Let-it-run-on-during-suspend-if-asked-.patch) | this project | watchdog: qcom: Let it run on during suspend if asked to |

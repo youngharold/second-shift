@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 07:43:07 -0600
+Subject: [PATCH] drm/msm: mdss: Give up the performance level during system
+ sleep
+
+The callbacks for system sleep call the runtime ones directly, so the power
+domain never hears of it. It is switched off in the end, but the level that
+the device had asked for stays, and with it the voltage of the supply behind
+it. pm_runtime_force_suspend() goes through the power domain.
+
+On a Nexus 6P (MSM8994) VDD_CX now drops from 1035 mV to 920 mV while the
+phone sleeps, which saves 30 mW.
+---
+ drivers/gpu/drm/msm/msm_mdss.c | 20 ++------------------
+ 1 file changed, 2 insertions(+), 18 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/msm_mdss.c b/drivers/gpu/drm/msm/msm_mdss.c
+index 259d36247..0f2ea5030 100644
+--- a/drivers/gpu/drm/msm/msm_mdss.c
++++ b/drivers/gpu/drm/msm/msm_mdss.c
+@@ -460,25 +460,9 @@ static int __maybe_unused mdss_runtime_resume(struct device *dev)
+ 	return msm_mdss_enable(mdss);
+ }
+ 
+-static int __maybe_unused mdss_pm_suspend(struct device *dev)
+-{
+-
+-	if (pm_runtime_suspended(dev))
+-		return 0;
+-
+-	return mdss_runtime_suspend(dev);
+-}
+-
+-static int __maybe_unused mdss_pm_resume(struct device *dev)
+-{
+-	if (pm_runtime_suspended(dev))
+-		return 0;
+-
+-	return mdss_runtime_resume(dev);
+-}
+-
+ static const struct dev_pm_ops mdss_pm_ops = {
+-	SET_SYSTEM_SLEEP_PM_OPS(mdss_pm_suspend, mdss_pm_resume)
++	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
++				pm_runtime_force_resume)
+ 	SET_RUNTIME_PM_OPS(mdss_runtime_suspend, mdss_runtime_resume, NULL)
+ };
+ 

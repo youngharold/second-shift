@@ -49,6 +49,8 @@ cmd="$cmd brcmfmac.roamoff=1"
 cmd="$cmd brcmfmac.ps_timeout=400"
 # And the link to its chip may sleep whenever nothing moves. That saves 0.1 W
 cmd="$cmd pcie_aspm.policy=powersave"
+# A core that hangs while the phone falls asleep or wakes up: the watchdog must see it
+cmd="$cmd qcom_wdt.run_in_suspend=1"
 mkbootimg --header_version 0 --pagesize 4096 --base 0 --kernel_offset 0x8000 \
     --ramdisk_offset 0x02000000 --tags_offset 0x01e00000 \
     --kernel "$w/kernel" --ramdisk "$w/ramdisk" --cmdline "$cmd" --output "$out"

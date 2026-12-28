@@ -7,10 +7,10 @@ A program cannot read the battery gauge while it is frozen. This module
 does, from a work queue that is not, and writes the result to the log. It
 also prints how often the RPM saw the processors sleep.
 ---
- drivers/soc/qcom/Kconfig     |   7 +++
+ drivers/soc/qcom/Kconfig     |   7 ++
  drivers/soc/qcom/Makefile    |   1 +
- drivers/soc/qcom/power-log.c | 106 +++++++++++++++++++++++++++++++++++
- 3 files changed, 114 insertions(+)
+ drivers/soc/qcom/power-log.c | 132 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 140 insertions(+)
  create mode 100644 drivers/soc/qcom/power-log.c
 
 diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
@@ -43,10 +43,10 @@ index 4d61c2965..85031bf12 100644
  obj-$(CONFIG_QCOM_ANGLER_SAFE_START) += angler-safe-start.o
 diff --git a/drivers/soc/qcom/power-log.c b/drivers/soc/qcom/power-log.c
 new file mode 100644
-index 000000000..da96d9a72
+index 000000000..2d8746698
 --- /dev/null
 +++ b/drivers/soc/qcom/power-log.c
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,132 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Measure what a Qualcomm phone uses while all programs are frozen
@@ -55,13 +55,16 @@ index 000000000..da96d9a72
 + *
 + * A program cannot look at the battery gauge during suspend. This does, from a
 + * work queue that is not frozen, and writes the result to the kernel log. It
-+ * also prints how often each processor in the chip told the RPM that it sleeps,
++ * also prints the voltage of the chip's main supply, VDD_CX, and how often each processor in the chip told the RPM that it sleeps,
 + * and how often the RPM could stop the main clock. For measuring only.
 + */
 +#include <linux/io.h>
 +#include <linux/kernel.h>
 +#include <linux/module.h>
++#include <linux/of.h>
 +#include <linux/power_supply.h>
++#include <linux/regmap.h>
++#include <linux/spmi.h>
 +#include <linux/workqueue.h>
 +
 +static unsigned int samples = 12;
@@ -81,6 +84,10 @@ index 000000000..da96d9a72
 +	u64 xo_last_enter, last_exit, xo_total_dur;
 +} __packed;
 +
++/* VDD_CX is S1 of the PM8994, in steps of 5 mV */
++#define S1_VOLTAGE		0x1441
++
++static struct spmi_device *pmic;
 +static struct power_supply *battery;
 +static int count, fresh, last, lo, hi;
 +static s64 sum;
@@ -113,6 +120,11 @@ index 000000000..da96d9a72
 +	if (ret) {
 +		pr_warn("power-log: no answer from the gauge: %d\n", ret);
 +	} else {
++		struct regmap *map = pmic ? dev_get_regmap(&pmic->dev, NULL) : NULL;
++		unsigned int s1 = 0;
++
++		if (map)
++			regmap_read(map, S1_VOLTAGE, &s1);
 +		mw = div_s64(-(s64)i.intval * v.intval, 1000000000);
 +		fresh += i.intval != last;
 +		last = i.intval;
@@ -120,7 +132,7 @@ index 000000000..da96d9a72
 +		hi = count ? max(hi, mw) : mw;
 +		sum += mw;
 +		count++;
-+		pr_info("power-log: %d mW\n", mw);
++		pr_info("power-log: %d mW, CX %u mV\n", mw, s1 ? s1 * 5 + 80 : 0);
 +	}
 +	if (count < samples && !ret) {
 +		queue_delayed_work(system_unbound_wq, to_delayed_work(work), msecs_to_jiffies(ms));
@@ -135,9 +147,21 @@ index 000000000..da96d9a72
 +
 +static int __init power_log_init(void)
 +{
++	struct device_node *np;
++
 +	battery = power_supply_get_by_name("battery");
 +	if (!battery)
 +		return -ENODEV;
++	/* The PM8994 has two addresses, the regulators are at the second one */
++	for_each_compatible_node(np, NULL, "qcom,pm8994") {
++		u32 usid;
++
++		if (!of_property_read_u32(np, "reg", &usid) && usid == 1) {
++			pmic = spmi_find_device_by_of_node(np);
++			of_node_put(np);
++			break;
++		}
++	}
 +	masters("start");
 +	queue_delayed_work(system_unbound_wq, &work, msecs_to_jiffies(ms));
 +	return 0;
@@ -148,6 +172,8 @@ index 000000000..da96d9a72
 +{
 +	cancel_delayed_work_sync(&work);
 +	power_supply_put(battery);
++	if (pmic)
++		put_device(&pmic->dev);
 +}
 +module_exit(power_log_exit);
 +

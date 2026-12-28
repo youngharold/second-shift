@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 07:43:07 -0600
+Subject: [PATCH] drm/msm/mdp5: Switch off the clocks during system sleep
+
+The prepare callback switches the display off, and for that it resumes the
+device. From then on the PM core holds a reference, so the device does not
+suspend again, and there is no callback for system sleep that would do it.
+Its clocks and its bandwidth request stay on until the system wakes up.
+
+Do what the DPU driver does and force the device into runtime suspend.
+
+On a Nexus 6P (MSM8994) this halves the power of the whole phone in
+suspend-to-idle, from 610 mW to 303 mW.
+---
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+index 06362a7d3..9480b693f 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+@@ -922,6 +922,8 @@ static __maybe_unused int mdp5_runtime_resume(struct device *dev)
+ 
+ static const struct dev_pm_ops mdp5_pm_ops = {
+ 	SET_RUNTIME_PM_OPS(mdp5_runtime_suspend, mdp5_runtime_resume, NULL)
++	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
++				pm_runtime_force_resume)
+ 	.prepare = msm_kms_pm_prepare,
+ 	.complete = msm_kms_pm_complete,
+ };

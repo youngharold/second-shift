@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 07:43:07 -0600
+Subject: [PATCH] arm64: dts: qcom: angler: Let VDD_CX follow what is needed
+
+Nobody asked for a level of VDD_CX, the main supply of the chip, so it
+stayed where the bootloader had left it, at the top. Now the clock
+controllers and the display ask for what their clocks need. The levels are
+the ones in the clock and PHY tables of the original kernel.
+---
+ .../boot/dts/qcom/msm8994-huawei-angler-rev-101.dts  | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+index f6c34677f..8777c77ad 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
++++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+@@ -85,7 +85,6 @@ &rpm_requests {
+ 	pm8994_regulators: regulators-0 {
+ 		compatible = "qcom,rpm-pm8994-regulators";
+ 
+-		vdd_l1-supply = <&pm8994_s1>;
+ 		vdd_l2_26_28-supply = <&pm8994_s3>;
+ 		vdd_l3_11-supply = <&pm8994_s3>;
+ 		vdd_l4_27_31-supply = <&pm8994_s3>;
+@@ -102,10 +101,7 @@ pm8994_regulators: regulators-0 {
+ 
+ 		/* S1, S2, S6 and S12 are managed by RPMPD */
+ 
+-		pm8994_s1: s1 {
+-			regulator-min-microvolt = <1025000>;
+-			regulator-max-microvolt = <1025000>;
+-		};
++		/* S1 with S6 is VDD_CX. It has levels, not a voltage, see &rpmpd. */
+ 
+ 		pm8994_s2: s2 {
+ 			/* TODO */
+@@ -542,6 +538,9 @@ pcie1_pipe: pcie1-pipe-clock {
+ &gcc {
+ 	clocks = <&xo_board>, <&sleep_clk>, <&pcie1_pipe>;
+ 	clock-names = "xo", "sleep", "pcie1_pipe";
++	/* The USB PHY and the eMMC at 400 MHz need this, all others less */
++	power-domains = <&rpmpd MSM8994_VDDCX>;
++	required-opps = <&rpmpd_opp_nom>;
+ };
+ 
+ / {
+@@ -554,6 +553,7 @@ gpu_supply: regulator-gpu {
+ };
+ &mmcc {
+ 	VDD_GFX-supply = <&gpu_supply>;
++	power-domains = <&rpmpd MSM8994_VDDCX>;
+ };
+ &soc {
+ 	gpu_iommu: iommu@fdb10000 {
+@@ -639,6 +639,8 @@ mdss: display-subsystem@fd900000 {
+ 		reg = <0xfd900000 0x1000>, <0xfd9c8000 0x4d4>;
+ 		reg-names = "mdss_phys", "vbif_phys";
+ 		power-domains = <&mmcc MDSS_GDSC>;
++		/* AXI above 300 MHz */
++		required-opps = <&rpmpd_opp_super_turbo>;
+ 		clocks = <&mmcc MDSS_AHB_CLK>, <&mmcc MDSS_AXI_CLK>, <&mmcc MDSS_VSYNC_CLK>;
+ 		clock-names = "iface", "bus", "vsync";
+ 		interrupts = <GIC_SPI 83 IRQ_TYPE_LEVEL_HIGH>;
