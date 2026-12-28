@@ -28,10 +28,12 @@ Before the installation, the start area was compared with Google's original file
 | Hung on purpose while falling asleep (`tools/hang-test.sh`) | Back by itself after |
 | --- | --- |
 | A core spins with its interrupts off | 34 s, by the watchdog in the chip |
-| A driver reads from a part that is switched off | 93 s. The read fails, the program that wanted to sleep dies, and the kernel's own watchdog notices. A fault like this now restarts at once |
+| A driver reads from a part that is switched off | 14 s. The read fails, and a fault like this now restarts the phone at once. Before that it took 93 s, until the kernel's own watchdog noticed |
 | A driver waits for ever | 92 s, by the kernel's own watchdog |
 
 These tests exist because of an experiment that hung the phone in its sleep and did not come back. The watchdog in the chip was switched off during sleep. Now it stays on.
+
+There is a third watchdog now, in the power chip. It has a clock of its own and goes on counting when the processor and everything around it stand still. Test: only this one gets no more food, the other two do. The phone was back in its start menu after 123 s.
 
 ## December 28, 2026, evening: the whole phone sleeps
 `nap 20` freezes all programs, sends every device to sleep, switches off the cores and their cache, and lets the clock in the power chip wake the phone after 20 seconds.
