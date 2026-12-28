@@ -45,6 +45,10 @@ cmd="console=tty0 fbcon=font:TER16x32 rdinit=/init panic=10 reboot=warm maxcpus=
 cmd="$cmd fw_devlink.sync_state=timeout loglevel=7 deferred_probe_timeout=8 msm.separate_gpu_kms=1"
 # The Wi-Fi chip must not change access points by itself: wifi does that, with new keys
 cmd="$cmd brcmfmac.roamoff=1"
+# The radio may doze 0.4 s after a packet instead of 2 s. Awake, it needs 0.8 W
+cmd="$cmd brcmfmac.ps_timeout=400"
+# And the link to its chip may sleep whenever nothing moves. That saves 0.1 W
+cmd="$cmd pcie_aspm.policy=powersave"
 mkbootimg --header_version 0 --pagesize 4096 --base 0 --kernel_offset 0x8000 \
     --ramdisk_offset 0x02000000 --tags_offset 0x01e00000 \
     --kernel "$w/kernel" --ramdisk "$w/ramdisk" --cmdline "$cmd" --output "$out"

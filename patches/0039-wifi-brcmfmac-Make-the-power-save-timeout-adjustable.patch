@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 04:23:28 -0600
+Subject: [PATCH] wifi: brcmfmac: Make the power save timeout adjustable
+
+After a packet the radio stays awake for two seconds. That is a lot for a
+machine that sends a little now and then: on a BCM4358 the awake radio needs
+about 800 mW more than the dozing one.
+
+Add a module parameter for a shorter time. The default does not change.
+---
+ .../net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c   | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+index 46714d871..728ffb375 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+@@ -3336,6 +3336,11 @@ brcmf_cfg80211_dump_station(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 	return -ENOENT;
+ }
+ 
++/* cfg80211 has no opinion on this unless somebody sets one, and asks for -1 */
++static unsigned int brcmf_ps_timeout = BRCMF_PS_MAX_TIMEOUT_MS;
++module_param_named(ps_timeout, brcmf_ps_timeout, uint, 0644);
++MODULE_PARM_DESC(ps_timeout, "Time the radio stays awake after a packet, in ms (default and maximum 2000)");
++
+ static s32
+ brcmf_cfg80211_set_power_mgmt(struct wiphy *wiphy, struct net_device *ndev,
+ 			   bool enabled, s32 timeout)
+@@ -3379,7 +3384,8 @@ brcmf_cfg80211_set_power_mgmt(struct wiphy *wiphy, struct net_device *ndev,
+ 	}
+ 
+ 	err = brcmf_fil_iovar_int_set(ifp, "pm2_sleep_ret",
+-				min_t(u32, timeout, BRCMF_PS_MAX_TIMEOUT_MS));
++				min3((u32)timeout, brcmf_ps_timeout,
++				     (u32)BRCMF_PS_MAX_TIMEOUT_MS));
+ 	if (err)
+ 		bphy_err(drvr, "Unable to set pm timeout, (%d)\n", err);
+ 

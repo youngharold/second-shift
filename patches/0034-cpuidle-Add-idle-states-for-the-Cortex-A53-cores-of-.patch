@@ -12,7 +12,8 @@ The firmware counts the cores that are on, under a lock shared with it. It has
 to be taken before a core asks to be switched off, and the firmware gives it
 back.
 
-On an idle Nexus 6P this saves about 90 of 900 mW.
+On an idle Nexus 6P switching the cores off saves about 55 of 845 mW.
+Retention alone makes no difference that could be measured.
 ---
  drivers/cpuidle/Kconfig.arm       |   7 +
  drivers/cpuidle/Makefile          |   1 +

@@ -41,3 +41,4 @@ They go on top of Linux 7.4 and the 20 patches of [angler-mainline](https://gith
 | [0036](../patches/0036-drm-msm-mdp5-Ask-for-fast-memory-only-while-the-disp.patch) | this project | drm/msm/mdp5: Ask for fast memory only while the display is on |
 | [0037](../patches/0037-cpufreq-Bring-the-speed-down-after-a-burst-of-work.patch) | this project | cpufreq: Bring the speed down after a burst of work |
 | [0038](../patches/0038-power-supply-pmi8994-fg-Ask-for-access-once-per-read.patch) | this project | power: supply: pmi8994-fg: Ask for access once per reading |
+| [0039](../patches/0039-wifi-brcmfmac-Make-the-power-save-timeout-adjustable.patch) | this project | wifi: brcmfmac: Make the power save timeout adjustable |

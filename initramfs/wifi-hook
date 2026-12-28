@@ -9,6 +9,9 @@ stop() {
 case "$1" in
 up)
     stop
+    # The kernel checks the router's address some seconds after it was used. After
+    # one second the radio is still awake, after five it would have to wake up.
+    echo 1 >/proc/sys/net/ipv4/neigh/wlan0/delay_first_probe_time
     udhcpc -i wlan0 -f -p /tmp/udhcpc.pid -s /bin/wifi-hook -t 5 -T 2 -A 10 -x hostname:second-shift </dev/null >/dev/null 2>&1 &
     ;;
 down)
