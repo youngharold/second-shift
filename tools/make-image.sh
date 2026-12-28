@@ -27,7 +27,7 @@ PY
 gzip -9nc "$k/Image" >"$w/kernel"
 cat "$k/angler.dtb" >>"$w/kernel"
 
-cmd="console=tty0 rdinit=/init panic=10 oops=panic reboot=warm maxcpus=1"
+cmd="console=tty0 rdinit=/init panic=10 reboot=warm maxcpus=1"
 cmd="$cmd clk_ignore_unused pd_ignore_unused loglevel=7 deferred_probe_timeout=8 msm.separate_gpu_kms=1"
 mkbootimg --header_version 0 --pagesize 4096 --base 0 --kernel_offset 0x8000 \
     --ramdisk_offset 0x02000000 --tags_offset 0x01e00000 \

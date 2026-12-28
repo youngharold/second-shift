@@ -43,7 +43,9 @@ tools/build.sh          # makes out/second-shift.img
 
 The image is a test system. It runs from memory, writes nothing to the phone's storage, and is meant to open a shell over the USB cable. After 30 minutes it restarts the phone by itself.
 
-On an Apple silicon Mac, [tools/try-vm.swift](tools/try-vm.swift) starts the same kernel in a small virtual machine.
+On an Apple silicon Mac, [tools/try-vm.swift](tools/try-vm.swift) starts the same kernel in a small virtual machine. That tests the kernel, the test system and its commands. It does not test the new core start code, because a virtual machine starts its cores the standard way.
+
+The steps for a first start on a phone are in [docs/first-boot.md](docs/first-boot.md).
 
 > [!WARNING]
 > Starting it needs an unlocked bootloader, and unlocking **erases the phone**. This is experimental work on old hardware with an old battery. Use a phone you can afford to lose.

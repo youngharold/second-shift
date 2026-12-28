@@ -16,6 +16,15 @@ say() { echo "second-shift: $*" >/dev/kmsg; }
 # This starts first, so nothing below can stop it.
 ( sleep 1800; [ -e /tmp/stay ] || { say "time is up, restarting"; reboot -f; } ) &
 
+# The screen is only needed when nobody is on the USB cable. A fault in its
+# driver can hang the phone, so with a cable it is started by hand: "screen".
+(
+    cable() { grep -q configured /sys/class/udc/*/state 2>/dev/null; }
+    sleep 60
+    # Look twice: the computer may be reconnecting at that moment.
+    cable || { sleep 5; cable || screen; }
+) &
+
 # Keep the crash log of the previous start, if there is one.
 mkdir -p /tmp/last-crash
 cp /sys/fs/pstore/* /tmp/last-crash/ 2>/dev/null
@@ -50,13 +59,6 @@ if usb_shell; then
 else
     say "no USB controller found"
 fi
-
-# The screen is only needed when nobody is on the USB cable. A fault in its
-# driver restarts the phone, so with a cable it is started by hand: "screen".
-(
-    sleep 60
-    grep -q configured /sys/class/udc/*/state 2>/dev/null || screen
-) &
 
 while :; do
     # Move the text down a line every minute, so it does not burn in.

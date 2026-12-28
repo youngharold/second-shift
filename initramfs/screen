@@ -1,4 +1,6 @@
 #!/bin/busybox sh
 # Start the phone's screen.
 [ -d /sys/module/panel_samsung_s6e3ha3_angler ] && { echo "already started"; exit 0; }
-insmod /lib/panel.ko && echo "screen driver loaded"
+# In the background, so a hanging driver cannot take the only shell with it.
+( insmod /lib/panel.ko && echo "second-shift: screen driver loaded" >/dev/kmsg ) &
+echo "starting the screen, see dmesg"
