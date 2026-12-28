@@ -1,0 +1,320 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 05:07:49 -0600
+Subject: [PATCH] cpuidle: msm8994: Let the last core send the L2 cache to
+ sleep
+
+The four Cortex-A53 cores share an L2 cache with a power controller of its
+own. When all four are off and none of them has to be back within 3 ms, the
+last one can let the L2 go as well. The secure firmware writes the contents
+to memory first.
+
+On an idle Nexus 6P this saves 20 of 785 mW. It stays off until
+cpuidle_msm8994.l2_off is set. l2_count tells how often it was asked for.
+
+Also report the state that was really used when a core has no controller
+yet, and mark what runs without RCU.
+---
+ drivers/cpuidle/cpuidle-msm8994.c | 190 ++++++++++++++++++++++++++----
+ 1 file changed, 165 insertions(+), 25 deletions(-)
+
+diff --git a/drivers/cpuidle/cpuidle-msm8994.c b/drivers/cpuidle/cpuidle-msm8994.c
+index 327daa144..49bf41e55 100644
+--- a/drivers/cpuidle/cpuidle-msm8994.c
++++ b/drivers/cpuidle/cpuidle-msm8994.c
+@@ -11,6 +11,10 @@
+  * just keeps the contents. The third one switches the core off. Its registers
+  * are gone then, the secure firmware starts it again at cpu_resume().
+  *
++ * The L2 cache has such a controller, too. With l2_off set, the last core that
++ * goes off sends it to sleep as well, unless one of them has to be back soon.
++ * The firmware writes its contents to memory first.
++ *
+  * Sequences and voltages are those of Google's angler kernel
+  * (msm8994-v2-pm.dtsi, spm-v2.c, cpu_pwr_ctl.c, msm-pm.c):
+  * Copyright (c) 2011-2015, The Linux Foundation. All rights reserved.
+@@ -25,8 +29,10 @@
+ #include <linux/firmware/qcom/qcom_scm.h>
+ #include <linux/init.h>
+ #include <linux/io.h>
++#include <linux/moduleparam.h>
+ #include <linux/of.h>
+ #include <linux/percpu.h>
++#include <linux/smp.h>
+ 
+ #include <asm/suspend.h>
+ 
+@@ -42,8 +48,12 @@
+ #define SAW_SEQ_ENTRY		0x400
+ #define SAW_VERSION		0xfd0
+ 
++#define L2_SAW_BASE		0xf9012000
++#define L2_SPM_DLY		0x3c100c1c
++
+ /* How the core and the bus agree before the core sleeps, for each sequence */
+ #define Q2S(n)			(0xf908b060 + (n) * 0x10000)
++#define L2_Q2S			0xf900d210
+ #define   Q2S_WFI		BIT(1)	/* no need to ask the bus */
+ #define   Q2S_RET		0
+ #define   Q2S_OFF		(BIT(2) | BIT(1))	/* the older way, do not ask */
+@@ -84,10 +94,39 @@ static const u8 sequences[] = {
+ #define START_RET		4
+ #define START_OFF		35
+ 
++static const u8 l2_sequences[] = {
++	/* 0: stop the clock */
++	0x03, 0x2f, 0x1b, 0x0f,
++	/* 4: off */
++	0x08, 0x00, 0x30, 0x50, 0x18, 0x7b, 0x48, 0x26, 0x6b, 0x16, 0x6b, 0xc0,
++	0xe2, 0xd2, 0x5b, 0x18, 0x03, 0x2f, 0x1b, 0x18, 0x7b, 0xd2, 0x2b, 0xe2,
++	0x3b, 0xc0, 0x16, 0x6b, 0x26, 0x6b, 0x48, 0x18, 0x00, 0x30, 0x50, 0x08,
++	0x0f,
++};
++
++#define L2_START_OFF		4
++
++/* Off for less than this, the cache costs more than it saves */
++#define L2_MIN_SLEEP_US		3000
++
+ struct core {
+ 	void __iomem *saw, *q2s;
+ };
+ 
++/* The L2 cache has the same kind of controller as a core */
++static struct core l2;
++static arch_spinlock_t l2_lock = __ARCH_SPIN_LOCK_UNLOCKED;
++static unsigned int l2_votes;	/* cores that are off, or about to be */
++static bool l2_down;
++
++static bool l2_off;
++module_param(l2_off, bool, 0644);
++MODULE_PARM_DESC(l2_off, "Switch the L2 cache off as well when all cores are off");
++
++static unsigned int l2_count;
++module_param(l2_count, uint, 0444);
++MODULE_PARM_DESC(l2_count, "How often the L2 cache was sent to sleep");
++
+ static DEFINE_PER_CPU(struct core, cores);
+ static void __iomem *handoff;
+ 
+@@ -113,7 +152,7 @@ static __cpuidle int enter_retention(struct cpuidle_device *dev, struct cpuidle_
+ 	struct core *c = this_cpu_ptr(&cores);
+ 
+ 	if (!c->saw)
+-		return enter_wfi(dev, drv, i);
++		return enter_wfi(dev, drv, 0);
+ 	pick(c, SPM_CTL_START(START_RET), Q2S_RET);
+ 	dsb(sy);
+ 	wfi();
+@@ -121,45 +160,116 @@ static __cpuidle int enter_retention(struct cpuidle_device *dev, struct cpuidle_
+ 	return i;
+ }
+ 
+-static int power_down(unsigned long unused)
++static __cpuidle bool take_handoff(u32 me)
+ {
+-	qcom_scm_cpu_power_down(QCOM_SCM_CPU_PWR_DOWN_L2_ON);
+-	/* Only gets here if an interrupt was waiting already */
+-	return -EBUSY;
+-}
+-
+-static int switch_off(struct core *c)
+-{
+-	u32 me = MUTEX_OWNER(smp_processor_id());
+-	int ret, tries = 200;
++	int tries = 200;
+ 
+ 	do {
+ 		writel_relaxed(me, handoff);
+ 		mb();
+ 		if (!tries--)
+-			return -EBUSY;
++			return false;
+ 	} while (readl_relaxed(handoff) != me);
++	return true;
++}
++
++/* Does any core have to be back soon, or is one on its way already? */
++static __cpuidle bool all_sleep_long(void)
++{
++	ktime_t soon = ktime_add_us(ktime_get(), L2_MIN_SLEEP_US);
++	unsigned int cpu;
++
++	for_each_online_cpu(cpu) {
++		struct cpuidle_device *dev = per_cpu(cpuidle_devices, cpu);
++
++		if (!dev || ktime_before(READ_ONCE(dev->next_hrtimer), soon))
++			return false;
++	}
++	return !cpus_peek_for_pending_ipi(cpu_online_mask);
++}
++
++/* Without the slow path of the lock, which may want to trace. RCU is off here. */
++static __always_inline void lock_l2(void)
++{
++	while (!arch_spin_trylock(&l2_lock))
++		cpu_relax();
++}
++
++struct sleep {
++	struct core *c;
++	u32 me;
++	bool voted;
++};
++
++/* Runs after the state of the core has been saved */
++static __cpuidle int power_down(unsigned long arg)
++{
++	struct sleep *s = (struct sleep *)arg;
++	u32 flag = QCOM_SCM_CPU_PWR_DOWN_L2_ON;
++	bool ready;
++
++	/*
++	 * The firmware lock must be taken before l2_lock is given back. A core
++	 * that wakes up now then waits in the firmware until this one is gone,
++	 * and both sides always agree on who is the last.
++	 */
++	lock_l2();
++	ready = take_handoff(s->me);
++	if (ready) {
++		s->voted = true;
++		if (++l2_votes == num_possible_cpus() && l2.saw && l2_off && all_sleep_long()) {
++			pick(&l2, SPM_CTL_START(L2_START_OFF) | SPM_CTL_OFF, Q2S_OFF);
++			l2_down = true;
++			l2_count++;
++			flag = QCOM_SCM_CPU_PWR_DOWN_L2_OFF;
++		}
++	}
++	arch_spin_unlock(&l2_lock);
++	if (!ready)
++		return -EBUSY;
++
++	qcom_scm_cpu_power_down(flag);
++	/* Only gets here if an interrupt was waiting already */
++	return -EBUSY;
++}
++
++static __cpuidle int switch_off(struct sleep *s)
++{
++	struct core *c = s->c;
++	int ret;
+ 
+ 	pick(c, SPM_CTL_START(START_OFF) | SPM_CTL_OFF, Q2S_OFF);
+-	ret = cpu_suspend(0, power_down);
++	ret = cpu_suspend((unsigned long)s, power_down);
++	if (s->voted) {
++		lock_l2();
++		l2_votes--;
++		if (l2_down) {
++			pick(&l2, SPM_CTL_START(START_WFI), Q2S_WFI);
++			l2_down = false;
++		}
++		arch_spin_unlock(&l2_lock);
++	}
+ 	pick(c, SPM_CTL_START(START_WFI), Q2S_WFI);
+-	if (readl_relaxed(handoff) == me)
++	if (readl_relaxed(handoff) == s->me)
+ 		writel_relaxed(0, handoff);
+ 	return ret;
+ }
+ 
+ static __cpuidle int enter_off(struct cpuidle_device *dev, struct cpuidle_driver *drv, int i)
+ {
+-	struct core *c = this_cpu_ptr(&cores);
++	struct sleep s = {
++		.c = this_cpu_ptr(&cores),
++		.me = MUTEX_OWNER(smp_processor_id()),
++	};
+ 
+-	if (!c->saw) {
++	if (!s.c->saw) {
+ 		/* This state does its own accounting for RCU, see its flags */
+ 		ct_cpuidle_enter();
+-		enter_wfi(dev, drv, i);
++		i = enter_wfi(dev, drv, 0);
+ 		ct_cpuidle_exit();
+ 		return i;
+ 	}
+-	return CPU_PM_CPU_IDLE_ENTER_PARAM_RCU(switch_off, i, c);
++	return CPU_PM_CPU_IDLE_ENTER_PARAM_RCU(switch_off, i, &s);
+ }
+ 
+ static struct cpuidle_driver msm8994_idle = {
+@@ -198,13 +308,44 @@ static void set(void __iomem *reg, u32 mask, u32 val)
+ 	writel_relaxed((readl_relaxed(reg) & ~mask) | val, reg);
+ }
+ 
++static void write_sequences(void __iomem *saw, const u8 *seq, int len)
++{
++	for (int i = 0; i < len; i += 4) {
++		u32 word = 0;
++
++		for (int k = 0; k < 4 && i + k < len; k++)
++			word |= (u32)seq[i + k] << k * 8;
++		writel(word, saw + SAW_SEQ_ENTRY + i);
++	}
++}
++
++static int prepare_l2(void)
++{
++	void __iomem *saw = ioremap(L2_SAW_BASE, 0x1000);
++	void __iomem *q2s = ioremap(L2_Q2S, 8);
++
++	if (!saw || !q2s)
++		return -ENOMEM;
++	pr_info("L2: version %x cfg %x ctl %x dly %x q2s %x\n",
++		readl(saw + SAW_VERSION), readl(saw + SAW_CFG), readl(saw + SAW_SPM_CTL),
++		readl(saw + SAW_SPM_DLY), readl(q2s));
++	if (readl(saw + SAW_VERSION) >> 28 != 3)
++		return -ENODEV;
++	writel(1, saw + SAW_CFG);
++	writel(L2_SPM_DLY, saw + SAW_SPM_DLY);
++	write_sequences(saw, l2_sequences, sizeof(l2_sequences));
++	l2 = (struct core){ saw, q2s };
++	pick(&l2, SPM_CTL_START(START_WFI), Q2S_WFI);
++	return 0;
++}
++
+ /* The start sequence of a core must not find this controller at work already */
+ static int prepare(unsigned int cpu)
+ {
+ 	void __iomem *base = ioremap(SAW_BASE(cpu), 0x1000);
+ 	void __iomem *ldo = ioremap(LDO_BASE(cpu), 0x1000);
+ 	void __iomem *q2s = ioremap(Q2S(cpu), 8);
+-	u32 word, version;
++	u32 version;
+ 
+ 	if (per_cpu(cores, cpu).saw)
+ 		return 0;
+@@ -231,12 +372,7 @@ static int prepare(unsigned int cpu)
+ 
+ 	writel(1, base + SAW_CFG);
+ 	writel(0x3c100c00, base + SAW_SPM_DLY);
+-	for (int i = 0; i < sizeof(sequences); i += 4) {
+-		word = 0;
+-		for (int k = 0; k < 4 && i + k < sizeof(sequences); k++)
+-			word |= (u32)sequences[i + k] << k * 8;
+-		writel(word, base + SAW_SEQ_ENTRY + i);
+-	}
++	write_sequences(base, sequences, sizeof(sequences));
+ 	per_cpu(cores, cpu) = (struct core){ base, q2s };
+ 	pick(per_cpu_ptr(&cores, cpu), SPM_CTL_START(START_WFI), Q2S_WFI);
+ 	iounmap(ldo);
+@@ -248,6 +384,7 @@ static int __init msm8994_idle_init(void)
+ 	int ret;
+ 
+ 	BUILD_BUG_ON(sizeof(sequences) != START_OFF + 37);
++	BUILD_BUG_ON(sizeof(l2_sequences) != L2_START_OFF + 37);
+ 	if (!of_machine_is_compatible("qcom,msm8994") || !qcom_scm_is_available())
+ 		return -ENODEV;
+ 	handoff = ioremap(TCSR_MUTEX_7, 4);
+@@ -259,6 +396,9 @@ static int __init msm8994_idle_init(void)
+ 		pr_warn("no way back for a core that is off: %d\n", ret);
+ 		msm8994_idle.state_count--;
+ 	}
++	ret = prepare_l2();
++	if (ret)
++		pr_warn("the L2 cache stays on: %d\n", ret);
+ 	ret = cpuhp_setup_state(CPUHP_AP_ONLINE_DYN, "cpuidle/msm8994:online", prepare, NULL);
+ 	if (ret < 0)
+ 		return ret;

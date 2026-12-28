@@ -13,6 +13,7 @@ A current Linux kernel for the Google Nexus 6P (`angler`, Snapdragon 810), and a
 | Speed | fixed at 768 MHz | 384 to 1555 MHz, chosen by the kernel |
 | Heat sensors | power chip only | one in each core, slows down at 75 °C |
 | Power when idle, screen off | 1.2 W | 0.8 W |
+| Power at work, with Wi-Fi and the screen on | 1.3 W with the first version | 0.85 W |
 | Battery | not read | read, and at work kept about half full, so that it ages slowly |
 | Wi-Fi | not set up | WPA2, about 200 Mbit/s, comes back by itself |
 | When it hangs | stays that way | back in its start menu within 35 seconds, tested five ways |
@@ -27,7 +28,7 @@ Most of that was found by asking what keeps running when nothing happens. The di
 The four large cores stay off on purpose. They use the most power, and they are the part that fails on many of these phones.
 
 ## The parts
-- **Kernel:** Linux 7.4 with 58 patches, [38 of them here](docs/patches.md).
+- **Kernel:** Linux 7.4 with 60 patches, [40 of them here](docs/patches.md).
 - **[caretaker](initramfs/caretaker.c):** the first program on the phone. It looks after the battery, feeds the watchdog and starts everything else again when it ends.
 - **[wifi](initramfs/wifi.c):** a WPA2 client in one file, about 1100 lines, that uses the kernel's own encryption. It [has a test](tests/wifi-test.c) with a made-up attacker.
 - **[watcher](watcher/):** one Go program without other libraries. It looks at web pages, ports and certificates, waits for three failures in a row before it believes one, and can tell a broken website from a broken internet connection or name server at home. How to set it up: [docs/watcher.md](docs/watcher.md).

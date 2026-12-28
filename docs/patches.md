@@ -42,3 +42,4 @@ They go on top of Linux 7.4 and the 20 patches of [angler-mainline](https://gith
 | [0037](../patches/0037-cpufreq-Bring-the-speed-down-after-a-burst-of-work.patch) | this project | cpufreq: Bring the speed down after a burst of work |
 | [0038](../patches/0038-power-supply-pmi8994-fg-Ask-for-access-once-per-read.patch) | this project | power: supply: pmi8994-fg: Ask for access once per reading |
 | [0039](../patches/0039-wifi-brcmfmac-Make-the-power-save-timeout-adjustable.patch) | this project | wifi: brcmfmac: Make the power save timeout adjustable |
+| [0040](../patches/0040-cpuidle-msm8994-Let-the-last-core-send-the-L2-cache-.patch) | this project | cpuidle: msm8994: Let the last core send the L2 cache to sleep |

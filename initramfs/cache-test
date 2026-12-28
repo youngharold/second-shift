@@ -1,0 +1,16 @@
+#!/bin/sh
+# cache-test [SECONDS]   does what is in the shared cache survive when it is switched off?
+# Writes new data that fits the cache, sleeps with all cores, and checks it, again and again.
+s=${1:-30}; d=/tmp/cache-data; mkdir -p $d || exit 1; n=0; bad=0
+P=/sys/module/cpuidle_msm8994/parameters; was=$(cat $P/l2_off); echo Y >$P/l2_off
+: >/tmp/quiet
+before=$(cat $P/l2_count); end=$(($(cut -d. -f1 /proc/uptime) + s))
+while [ "$(cut -d. -f1 /proc/uptime)" -lt $end ]; do
+    head -c 200000 /dev/urandom | tee $d/data | sha256sum >$d/want
+    usleep 250000
+    sha256sum <$d/data | cmp -s - $d/want || bad=$((bad + 1))
+    n=$((n + 1))
+done
+echo "$n times written and checked, $bad wrong, cache sent to sleep $(($(cat $P/l2_count) - before)) times"
+echo $was >$P/l2_off; rm -rf $d /tmp/quiet
+[ $bad = 0 ]

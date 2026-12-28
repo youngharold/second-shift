@@ -23,7 +23,35 @@ Measured at the battery while the charger is told to ignore the cable, so nobody
 
 So USB costs about 75 mW, and the first three nothing that can be measured.
 
-At work, with Wi-Fi, the screen on and 37 machines and websites to look at, it uses about 1.3 W, measured with the old meter over a minute. That was not measured before the changes.
+The four cores can also switch off the cache they share (`l2_off`):
+
+| Cache | Power, in turns within one run |
+| --- | --- |
+| On | 787 and 783 mW |
+| Off whenever all cores are | 764 and 767 mW |
+
+| Does the cache keep its promise? | Result |
+| --- | --- |
+| `cache-test`: write 200 KB of new data, let everything sleep for a quarter of a second, check it, 30 s | 108 times, 0 wrong, the cache sent to sleep 624 times |
+| At rest | sent to sleep 9 times a second |
+
+### At work
+With Wi-Fi, the screen on, and 37 machines and websites to look at:
+
+| At work | Power |
+| --- | --- |
+| Before the four changes below | about 1.3 W (77 samples, 940 to 1857 mW) |
+| After them | 850 mW (125 samples in three and a half minutes, 749 to 2136 mW) |
+| The same, but the cores never switch off and keep their speed after a burst | 926 mW (124 samples, 817 to 2464 mW) |
+
+The processor was not the reason. It was idle for more than 99 % of the time. The peaks were the radio: awake it needs about 800 mW more than dozing, and it was hardly ever allowed to doze.
+
+- The watcher spread its looks evenly over the minute. That seemed polite, but each packet keeps the radio awake for two more seconds, so it never slept. Now everything due is looked at together, once a minute.
+- The Wi-Fi driver kept the radio awake for 2 s after each packet. Now it is 0.4 s.
+- The PCIe link to the Wi-Fi chip was set to stay awake all the time. Letting it sleep took the quiet seconds between two rounds from 951 mW (937 to 971) to 837 mW (825 to 877).
+- Five seconds after each round Linux asked the router for its address again, and woke the radio for two packets. Now it asks after one second, while the radio is still awake.
+
+The last line of the table was not planned. The build had quietly lost two of its settings after an older source had been built in between. `build.sh` now stops when a setting does not arrive, and the start test looks for the sleep states. The 951 and 837 mW were measured without those two settings as well, both of them, so the difference stands.
 
 | Four cores busy, before these changes | Power | SHA-256 per joule |
 | --- | --- | --- |

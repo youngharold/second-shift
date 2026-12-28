@@ -6,7 +6,7 @@
 # goes with it. Three times in a row, because setting the clock makes every
 # file look old for a moment.
 export PATH=/bin
-until [ -e /tmp/at-work ]; do sleep 2; done
+until [ -e /tmp/at-work ]; do sleep 10; done
 touch /tmp/watch/alive
 { watcher -config /tmp/watch.json -set-clock -notify /tmp/notify.url -screen /dev/tty1 -dir /tmp/watch 2>&1; echo "watcher ended"; } | keep-log /tmp/watch.log &
 old=0

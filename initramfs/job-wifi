@@ -1,5 +1,5 @@
 #!/bin/sh
 # Keeps the Wi-Fi connection. Started and kept alive by caretaker.
 export PATH=/bin
-until [ -e /tmp/at-work ]; do sleep 2; done
+until [ -e /tmp/at-work ]; do sleep 10; done
 wifi wlan0 /tmp/wifi.key /bin/wifi-hook /tmp/watch/no-data 2>&1 | keep-log /tmp/wifi.log
