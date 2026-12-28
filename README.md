@@ -6,6 +6,8 @@ A current Linux kernel for the Google Nexus 6P (`angler`, Snapdragon 810), and a
 
 **Status: it runs and it works, on one phone, from its own storage.** Linux 7.4 with all four small cores, speed control, heat sensors, battery reading, Wi-Fi and the screen. Switched on or restarted, it goes to work by itself, without a computer. You can also start it from memory first, which writes nothing to the phone. [How to install it, and how to get Android back](docs/install.md).
 
+It is the first device of [BytesOS](https://github.com/youngharold/bytesos), an operating system for AI agents on local models.
+
 ## What it does
 | | First start | Now |
 | --- | --- | --- |
@@ -17,7 +19,7 @@ A current Linux kernel for the Google Nexus 6P (`angler`, Snapdragon 810), and a
 | Power with the whole phone asleep, until its own clock wakes it | not tried | 0.27 W |
 | Battery | not read | read, and at work kept about half full, so that it ages slowly |
 | Wi-Fi | not set up | WPA2, about 200 Mbit/s, comes back by itself |
-| When it crashes or hangs | stays that way | back at work by itself, about a minute after a crash |
+| When it crashes or hangs | stays that way | back at work by itself, about a minute after a crash. Three watchdogs look after the quieter ways to hang |
 | After a restart | an Android phone | has looked at all 37 machines and websites after 49 seconds |
 | Its job | none | watches machines and websites |
 
