@@ -5,14 +5,21 @@
 #   keys press F12 ... presses these keys, one after the other
 #   keys start F12 [s] presses one key twice a second for s seconds (20), for
 #                      the moment after a computer is switched on
+#   keys stop          ends a start that is still pressing
 #   keys off           takes the keyboard away again
+#   keys function DIR  only makes the function, for plug
 #
 # The keyboard speaks the simple "boot" language that a BIOS understands. on,
 # off and start go on by themselves, because the USB shell ends when the
 # computer lets go of the cable. What they did is in /tmp/keys.log.
 export PATH=/bin
-g=/sys/kernel/config/usb_gadget/ss; f=$g/functions/hid.0; dev=/dev/hidg0
+c=/sys/kernel/config/usb_gadget; g=$c/ss
+# As a plug the phone already has a keyboard, see plug
+[ -e /tmp/plug-on ] && g=$c/plug
+f=$g/functions/hid.0
 say() { echo "keys: $*"; }
+number() { dev=/dev/hidg$(cut -d: -f2 $f/dev 2>/dev/null); }
+number
 
 case $1 in on|off|start)
     if [ -z "$ALONE" ]; then
@@ -22,26 +29,38 @@ case $1 in on|off|start)
 esac
 trap '' HUP
 
-# The computer sees the phone unplugged for a moment. If something goes wrong,
+# While a strange computer may still be on the cable, USB stays as it is
+if [ -e /tmp/plug-off ]; then case $1 in on|off|press|start) say "first take the phone off that computer"; exit 1 ;; esac; fi
+
+# USB belongs to plug from the moment it starts until the phone is home again
+taken() { [ $g = $c/ss ] && { [ -e /tmp/plug.lock ] || [ -e /tmp/plug-on ] || [ -e /tmp/plug-off ]; }; }
+
+# Only for the phone's own USB, never as a plug: there the computer may just be
+# reading the drive. The computer sees the phone unplugged for a moment. If something goes wrong,
 # the functions the phone had before must come back, or nobody can reach it.
 again() {
     udc=$(ls /sys/class/udc | head -1)
+    [ $g = $c/ss ] && ! taken && [ -n "$(cat $g/UDC)" ] || return 1
     sleep 1 # so that whoever asked can still read the answer
+    trap '' INT TERM # half way there would be no USB at all
     echo "" >$g/UDC 2>/dev/null
     "$@"; r=$?
     sleep 1
-    echo "$udc" >$g/UDC || { rm -f $g/configs/c.1/hid.0; echo "$udc" >$g/UDC; r=1; }
+    # A plug that is just starting takes USB over or gives up
+    i=0; while [ -e /tmp/plug.lock ] && [ $i -lt 40 ]; do sleep 1; i=$((i + 1)); done
+    [ -e /tmp/plug-on ] || [ -e /tmp/plug-off ] || echo "$udc" >$g/UDC || { rm -f $g/configs/c.1/hid.0; echo "$udc" >$g/UDC; r=1; }
+    trap 'let_go; exit 1' INT TERM
     return $r
 }
 
-add() {
-    [ -c $dev ] || rm -f $dev
+make() {
     mkdir -p $f || return 1
-    echo 1 >$f/protocol; echo 1 >$f/subclass; echo 8 >$f/report_length
+    number; [ -c $dev ] || rm -f $dev
+    echo 1 >$f/protocol && echo 1 >$f/subclass && echo 8 >$f/report_length || return 1
     # Eight keys that are held (Shift and so on), one empty byte, five lamps, six keys
     printf '\005\001\011\006\241\001\005\007\031\340\051\347\025\000\045\001\165\001\225\010\201\002\225\001\165\010\201\003\225\005\165\001\005\010\031\001\051\005\221\002\225\001\165\003\221\003\225\006\165\010\025\000\045\145\005\007\031\000\051\145\201\000\300' >$f/report_desc
-    ln -s $f $g/configs/c.1/hid.0
 }
+add() { make && ln -s $f $g/configs/c.1/hid.0; }
 
 code() { # USB numbers of the keys, in the way printf wants them
     case $1 in
@@ -59,18 +78,31 @@ held=""
 # A report waits in the phone until the computer fetches it. So the first one
 # only shows that there is room, and the second one that the first was taken.
 press() {
+    [ -z "$held" ] || let_go || return 1 # the one before must be up first
     held=1
     send "$1" || { let_go; return 1; }
     usleep 60000
     let_go
 }
-# No key may stay down
+# No key may stay down. A plug keeps it in mind and tries again later
 let_go() {
     tries=0
     while [ -n "$held" ] && [ $tries -lt 10 ]; do send '\000' && { held=""; return 0; }; tries=$((tries + 1)); done
-    [ -z "$held" ] || { held=""; again true; return 1; }
+    [ -n "$held" ] || return 0
+    [ $g != $c/ss ] || { held=""; again true; }
+    return 1
 }
 trap 'let_go; exit 1' INT TERM
+stop() { # only one of them presses at a time
+    p=$(cat /tmp/keys.pid 2>/dev/null)
+    # That alone already ends it. Whoever comes last presses
+    if [ "$1" = me ]; then echo $$ >/tmp/keys.pid; else rm -f /tmp/keys.pid; fi
+    [ -n "$p" ] && [ "$p" != $$ ] && grep -q keys /proc/$p/cmdline 2>/dev/null || return 0
+    kill "$p"; for i in 1 2 3 4 5 6 7 8 9 10; do [ -d /proc/$p ] || break; usleep 300000; done
+    kill -9 "$p" 2>/dev/null # it may no longer touch USB when this returns
+    return 0
+}
+current() { [ "$(cat /tmp/keys.pid 2>/dev/null)" = $$ ]; }
 ready() { [ -c $dev ] && [ -e $g/configs/c.1/hid.0 ] || { say "it is not on"; exit 1; }; }
 
 case $1 in
@@ -78,21 +110,30 @@ on)
     [ -e $g/configs/c.1/hid.0 ] && { say "already on"; exit 0; }
     again add && [ -c $dev ] && say "on" ;;
 off)
+    [ $g = $c/ss ] || { say "it belongs to the plug"; exit 1; }
     [ -e $g/configs/c.1/hid.0 ] || { say "already off"; exit 0; }
     again rm -f $g/configs/c.1/hid.0; rmdir $f; say "off" ;;
 press)
     ready; shift
     for k; do code "$k" >/dev/null || { say "no such key: $k"; exit 2; }; done
     for k; do press "$(code "$k")" || { say "$k: the computer does not listen"; exit 1; }; say "$k"; usleep 120000; done ;;
+stop) stop ;;
 start)
     ready
-    c=$(code "$2") || { say "no such key: $2"; exit 2; }
+    k=$(code "$2") || { say "no such key: $2"; exit 2; }
+    stop me
+    # Where Esc opens the start menu, a later Esc closes it again
+    most=999; [ "$2" = Esc ] && most=4
+    held=1 # whoever pressed before may have been stopped half way
     n=0; heard=0; end=$(($(cut -d. -f1 /proc/uptime) + ${3:-20}))
-    while [ "$(cut -d. -f1 /proc/uptime)" -lt $end ]; do
+    while [ "$(cut -d. -f1 /proc/uptime)" -lt $end ] && [ $heard -lt $most ] && [ -n "$(cat $g/UDC)" ] && current; do
         # Nobody there yet: only look, or the release would wait ten times
-        if grep -q configured /sys/class/udc/*/state; then press "$c" && heard=$((heard + 1)); n=$((n + 1)); fi
+        if grep -q configured /sys/class/udc/*/state; then press "$k" && heard=$((heard + 1)); n=$((n + 1)); fi
         usleep 440000
     done
+    i=0; while [ -n "$held" ] && [ $i -lt 6 ] && [ -n "$(cat $g/UDC)" ] && current; do let_go; i=$((i + 1)); done
+    ! current || rm -f /tmp/keys.pid
     say "$2 pressed $n times, $heard of them were heard"; [ $heard -gt 0 ] ;;
-*) sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 2 ;;
+function) f=$2; make ;;
+*) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

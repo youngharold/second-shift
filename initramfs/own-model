@@ -1,0 +1,17 @@
+#!/bin/sh
+# own-model   the small language model on this device, only for this device itself
+#
+# tools/put-model.sh puts the program and the model on the phone's storage. The
+# start screen starts this when somebody asks something and nobody stronger can be
+# reached, and ends it five minutes after the last question.
+export PATH=/bin
+from=/data/model; p=/tmp/model/llama-server
+[ -s $from/sums ] || { echo "there is no model on this device"; exit 1; }
+[ "$(awk '/MemAvailable/{print int($2 / 1024)}' /proc/meminfo)" -ge 1300 ] || { echo "too little memory"; exit 1; }
+# Nothing can be run from the storage itself, so it runs from memory
+if [ ! -x $p ]; then
+    mkdir -p /tmp/model && cp $from/llama-server $p.new || exit 1
+    [ "$(sha256sum $p.new | cut -c1-64)" = "$(awk '$2 == "llama-server" {print $1}' $from/sums)" ] || { rm -f $p.new; echo "the program is damaged"; exit 1; }
+    chmod 755 $p.new && mv $p.new $p
+fi
+exec $p --prio -1 -m "$from/$(awk '$2 ~ /[.]gguf$/ {print $2; exit}' $from/sums)" --host 127.0.0.1 --port 8091 -t 4 -c 2048 -np 1 --cache-ram 0 >/tmp/own-model.log 2>&1

@@ -32,6 +32,13 @@ usb() {
     echo test-kernel >$g/strings/0x409/serialnumber
     echo serial >$g/configs/c.1/strings/0x409/configuration
     ln -s $g/functions/acm.0 $g/configs/c.1/ || return 1
+    # Restarted while it was a plug, see plug: it may still be on that computer.
+    # at-home opens the storage first, where this is written
+    i=0
+    while [ "$home" = 1 ] && [ ! -e /tmp/storage-seen ] && [ $i -lt 200 ]; do sleep 1; i=$((i + 1)); done
+    if [ "$home" = 1 ] && [ -e /data/plug/strange ] && [ -x /bin/start ]; then
+        touch /tmp/plug-off /tmp/no-care; say "it was a plug, so no USB shell before somebody says so"; return 0
+    fi
     i=0
     while [ $i -lt 30 ]; do
         for udc in /sys/class/udc/*; do

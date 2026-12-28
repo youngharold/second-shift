@@ -1,0 +1,216 @@
+#!/bin/sh
+# plug   the phone as the drive from which an old computer starts BytesOS
+#
+#   plug on            be a drive, a keyboard and a network card for the computer
+#                      on the cable, until "plug off". It also ends after a
+#                      quarter of an hour without a computer, or after four hours
+#   plug off           stop. The phone's own USB shell stays away, because the
+#                      strange computer may still be on the cable
+#   plug home          the phone is off that computer: be the phone again
+#   plug on SECONDS    for tests with a computer that you trust: afterwards the
+#                      phone is itself again without asking
+#   plug check         is the drive there and undamaged?
+#   plug alone         be only the drive: some BIOSes start from nothing that is
+#                      a keyboard as well. It does this by itself when a
+#                      computer sees the phone but does not take it
+#   plug all           be everything again. This comes by itself as soon as
+#                      BytesOS runs on the computer
+#
+# A restart does not end this: /data/plug/strange says that the phone may still
+# be on a strange computer, and then setup leaves the USB shell away.
+#
+# The drive is a copy of /data/plug/plug.img, made to look like 1 GB: many BIOSes
+# take a USB drive with less than 530 MB for a floppy disk and cannot start from
+# it then. The computer can only read it. While the
+# phone is a plug its own USB shell is gone, so that the computer finds no way
+# into the phone. All of this goes on by itself, see /tmp/plug.log.
+export PATH=/bin
+c=/sys/kernel/config/usb_gadget; g=$c/plug; old=$c/ss; img=/data/plug/plug.img; big=/data/plug/drive.img; strange=/data/plug/strange; f=$g/functions; l=$g/configs/c.1
+a=$c/plug-alone; af=$a/functions/mass_storage.0; al=$a/configs/c.1
+say() { echo "plug: $*"; }
+wrong() { say "$1"; echo "$1" >/tmp/plug-why; } # the start screen shows it
+
+case $1 in on|off|home)
+    if [ -z "$ALONE" ]; then
+        ALONE=1 setsid "$0" "$@" </dev/null >>/tmp/plug.log 2>&1 &
+        say "see /tmp/plug.log"; exit 0
+    fi ;;
+esac
+trap '' HUP
+
+# Only one of these changes USB at a time
+hold() {
+    n=0
+    until mkdir /tmp/plug.lock 2>/dev/null; do
+        [ -d "/proc/$(cat /tmp/plug.lock/pid 2>/dev/null)" ] && [ $n -lt 30 ] || rm -rf /tmp/plug.lock
+        n=$((n + 1)); sleep 1
+    done
+    echo $$ >/tmp/plug.lock/pid
+}
+free() { rm -rf /tmp/plug.lock; }
+now() { cut -d. -f1 /proc/uptime; }
+udc() { ls /sys/class/udc | head -1; }
+mine() { [ "$(cat /tmp/plug-pid 2>/dev/null)" = $$ ]; }
+
+check() {
+    [ -s $img ] || { wrong "There is no drive to start from."; return 1; }
+    (cd /data/plug && sha256sum -c plug.sha256 >/dev/null 2>&1) || { wrong "The drive on this phone is damaged."; return 1; }
+    n=$(wc -c <$img)
+    [ "$(wc -c <$big 2>/dev/null)" = 1073741824 ] && cmp -s -n "$n" $img $big && return 0
+    [ ! -e /tmp/plug-on ] || return 0 # a computer reads it now
+    # What is behind the end of the small one takes no room
+    rm -f $big.new; cp $img $big.new && truncate -s 1073741824 $big.new && cmp -s -n "$n" $img $big.new && mv $big.new $big && sync && return 0
+    rm -f $big.new; wrong "I cannot make the drive."; return 1
+}
+
+bad=0
+put() { echo "$1" >"$2" || bad=1; }
+
+names() { # DIR   what the computer reads about us
+    mkdir -p $1/strings/0x409 $1/configs/c.1/strings/0x409 || return 1
+    put 0x1d6b $1/idVendor; put 0x0104 $1/idProduct; put 0x0200 $1/bcdDevice
+    put BytesOS $1/strings/0x409/manufacturer; put "BytesOS plug" $1/strings/0x409/product
+    # Another one each time
+    put "$(tr -d - </proc/sys/kernel/random/uuid | head -c 16 | tr a-f A-F)" $1/strings/0x409/serialnumber
+    put plug $1/configs/c.1/strings/0x409/configuration; put 500 $1/configs/c.1/MaxPower
+}
+drive() { # DIR   the function that is a drive, for reading only
+    echo "" >$1/lun.0/file 2>/dev/null # with something in it the kernel changes nothing
+    put 1 $1/lun.0/removable; put 1 $1/lun.0/ro; put "BytesOS Plug" $1/lun.0/inquiry_string
+    put $big $1/lun.0/file
+    [ "$(cat $1/lun.0/ro)" = 1 ] || bad=1
+}
+
+make() { # all of it or nothing: what is left of an earlier try is made again
+    [ -e $l/mass_storage.0 ] && [ -e $l/hid.0 ] && [ -e $l/ncm.0 ] && return 0
+    rm -f $l/mass_storage.0 $l/hid.0 $l/ncm.0
+    mkdir -p $g $l $f/mass_storage.0 $f/ncm.0 || return 1
+    put "plug%d" $f/ncm.0/ifname
+    # The drive comes first: some BIOSes look no further
+    [ $bad = 0 ] && keys function $f/hid.0 && ln -s $f/mass_storage.0 $f/hid.0 $f/ncm.0 $l/
+}
+
+start() {
+    keys stop # it may not touch USB from here on
+    make && names $g && drive $f/mass_storage.0 && [ $bad = 0 ] || return 1
+    sleep 1 # so that whoever asked can still read the answer
+    echo "" >$old/UDC 2>/dev/null; sleep 1
+    bind
+}
+
+bind() { # be everything, with a cable that leads to the computer
+    put "$(udc)" $g/UDC
+    card=$(cat $f/ncm.0/ifname); v4=/proc/sys/net/ipv4/conf/$card; v6=/proc/sys/net/ipv6/conf/$card
+    # The cable leads to the computer and nowhere else
+    put 1 $v4/rp_filter; put 1 $v4/arp_ignore
+    put 0 $v6/accept_ra; put 0 $v6/accept_redirects
+    put 0 $v6/disable_ipv6 # the phone does without it everywhere else
+    [ $bad = 0 ] && ip link set "$card" up
+}
+
+# Only the drive, or everything again. The computer sees the phone unplugged in between
+change() {
+    bad=0; keys stop
+    echo "" >$g/UDC 2>/dev/null; echo "" >$a/UDC 2>/dev/null; sleep 1
+    if [ "$1" = alone ]; then
+        mkdir -p $a $al $af && names $a && { [ -e $al/mass_storage.0 ] || ln -s $af $al/; } && drive $af
+        touch /tmp/plug-alone; put "$(udc)" $a/UDC
+        [ $bad = 1 ] || { say "only a drive now, $2"; return 0; }
+        wrong "I cannot be only a drive."; echo "" >$a/UDC 2>/dev/null; bad=0
+    fi
+    rm -f /tmp/plug-alone
+    drive $f/mass_storage.0 # the computer may have ejected it
+    bind && echo "$card" >/tmp/plug-on && { say "everything again, $2"; rm -f /tmp/plug-why; return 0; }
+    wrong "USB did not come back, I try again."; echo "" >$g/UDC 2>/dev/null
+}
+
+stop() {
+    rm -f /tmp/plug-on /tmp/plug-pid /tmp/plug-want /tmp/computer.json
+    keys stop
+    echo "" >$g/UDC 2>/dev/null; echo "" >$a/UDC 2>/dev/null; sleep 1
+    echo "" >$f/mass_storage.0/lun.0/file 2>/dev/null; echo "" >$af/lun.0/file 2>/dev/null
+    rm -f /tmp/plug-alone
+}
+
+home() {
+    # Only somebody who has taken the phone off that computer gets here
+    rm -f $strange /tmp/no-care; sync
+    for d in $g $a; do [ ! -e $d/UDC ] || echo "" >$d/UDC 2>/dev/null; done
+    for i in 1 2 3 4 5; do
+        [ -n "$(cat $old/UDC)" ] || echo "$(udc)" >$old/UDC
+        [ -n "$(cat $old/UDC)" ] && { rm -f /tmp/plug-off; say "the phone is itself again"; return 0; }
+        sleep 1
+    done
+    wrong "USB does not come back. Restart the phone."; return 1
+}
+
+end() { # SECONDS or nothing
+    [ -n "$1" ] || touch /tmp/plug-off # first, so that nobody sees a moment without either
+    stop
+    [ -z "$1" ] || { home; return; }
+    echo "" >$old/UDC 2>/dev/null # also when it never became a plug
+    say "off, waiting to be taken off the computer"
+}
+
+case $1 in
+check) check && say "ready" ;;
+on)
+    hold; rm -f /tmp/plug-why
+    [ -e /tmp/plug-on ] && { say "already on"; free; exit 0; }
+    check || { free; exit 1; }
+    if [ -z "$2" ] && ! pidof start >/dev/null; then
+        wrong "Only the start screen has the button that ends it."; free; exit 1
+    fi
+    if [ -z "$2" ] && ! { echo "since start $(cat /data/total)" >$strange && sync && [ -s $strange ]; } 2>/dev/null; then
+        wrong "I cannot write to my storage, so I had better not."; free; exit 1
+    fi
+    touch /tmp/no-care # the charger as the cable gives it, so that the phone sees when the cable is out
+    if ! start; then
+        wrong "USB did not work. Try again."; end "$2"; free; exit 1
+    fi
+    echo $$ >/tmp/plug-pid; echo "$card" >/tmp/plug-on; rm -f /tmp/plug-off; say "on"; free
+    began=$(now); seen=$began; stuck=0; picky=""; quiet="/sys/class/udc/*/device/gadget*/suspended"
+    while sleep 1; mine; do
+        t=$(now)
+        # A computer that takes the phone gets as far as "configured". One that
+        # only says hello and stays there does not know what to do with it
+        case $(cat /sys/class/udc/*/state) in
+        configured) seen=$t
+            # Some computers give power while they are switched off. The cable is quiet then
+            if [ -n "$picky" ] && [ ! -e /tmp/plug-alone ] && [ "$(cat $quiet 2>/dev/null)" = 1 ]; then stuck=$((stuck + 1)); else stuck=0; fi ;;
+        default|addressed) stuck=$((stuck + 1)) ;;
+        *) [ -z "$picky" ] || stuck=$((stuck + 1)) ;; # it was switched off and will ask again
+        esac
+        to=""; why="as you wanted"
+        if [ -e /tmp/plug-want ]; then to=$(cat /tmp/plug-want); rm -f /tmp/plug-want
+        elif [ -e /tmp/plug-alone ]; then
+            # BytesOS on the computer ejects the drive when it runs
+            [ -n "$(cat $af/lun.0/file)" ] || { to=all; why="BytesOS runs there"; }
+        elif [ $stuck -ge 8 ]; then to=alone; why="this computer does not take the rest"
+        elif [ -z "$(cat $g/UDC)" ]; then to=all; why="after a fault"
+        elif [ $((t - seen)) -ge 3 ] && [ -z "$(cat $f/mass_storage.0/lun.0/file)" ]; then
+            # Its old system ejected the drive. The next start needs it again
+            put $big $f/mass_storage.0/lun.0/file
+        fi
+        case $to in
+        alone) picky=1 ;;
+        all) [ "$why" != "as you wanted" ] || picky="" ;;
+        esac
+        [ -z "$to" ] || { hold; ! mine || change $to "$why"; free; stuck=0; }
+        if [ -n "$2" ]; then [ $((t - began)) -ge "$2" ] || continue
+        else [ $((t - seen)) -ge 900 ] || [ $((t - began)) -ge 14400 ] || continue; fi
+        hold; mine && end "$2"; free; break
+    done ;;
+alone|all) # whoever is the plug does it, so that only one changes USB
+    [ -e /tmp/plug-on ] || { say "it is no plug"; exit 1; }
+    echo "$1" >/tmp/plug-want ;;
+off)
+    hold
+    if [ -e /tmp/plug-on ]; then end; else say "it is no plug"; fi
+    free ;;
+home)
+    hold
+    if [ -e /tmp/plug-on ]; then say "still a plug"; else home; fi
+    free ;;
+*) sed -n '2,25s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

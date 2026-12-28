@@ -19,24 +19,27 @@ serial=$1; image=$2; erase=${3:-}
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 var() { "$P" -s "$serial" getvar "$1" 2>&1 | sed -n "s/^$1: *//p" | head -1 | tr -d '\r\t '; }
 
-"$here/start-test.sh" "$serial" "$image" 1 || { echo "the image does not start from memory"; exit 1; }
-"$here/phone-shell.py" "(sleep 1; to-menu) >/dev/null 2>&1 &" >/dev/null
-for i in $(seq 1 40); do "$P" devices | grep -q "$serial" && break; sleep 1; done
-"$P" devices | grep -q "$serial" || { echo "the phone is not in its fastboot menu"; exit 1; }
-[ "$(var product)" = angler ] || { echo "this is not a Nexus 6P"; exit 1; }
-[ "$(var unlocked)" = yes ] || { echo "the phone is locked"; exit 1; }
+# What needs no phone first, so that a refused image changes nothing
+[ -z "$erase" ] || [ "$erase" = erase-android-data ] || { echo "$erase?"; exit 2; }
 "$here/edit-cmdline.py" "$image" "$w/boot.img" +home=1 >"$w/cmdline"
 grep -q "menu_after=" "$w/cmdline" && { echo "this image is made for a test"; exit 1; }
 size=$(wc -c <"$w/boot.img" | tr -d ' ')
 # The start code does not tell the size of this area. On every Nexus 6P it is 32 MiB
 [ "$size" -le 33554432 ] || { echo "the image does not fit"; exit 1; }
 
+"$here/start-test.sh" "$serial" "$image" 1 || { echo "the image does not start from memory"; exit 1; }
+# A new version begins with a clean count of bad starts. Tests that somebody ended
+# by hand look the same as crashes, and three of them end in the fastboot menu
+"$here/phone-shell.py" "storage >/dev/null 2>&1 && rm -f /data/starts && sync; (sleep 1; to-menu) >/dev/null 2>&1 &" >/dev/null
+for i in $(seq 1 40); do "$P" devices | grep -q "$serial" && break; sleep 1; done
+"$P" devices | grep -q "$serial" || { echo "the phone is not in its fastboot menu"; exit 1; }
+[ "$(var product)" = angler ] || { echo "this is not a Nexus 6P"; exit 1; }
+[ "$(var unlocked)" = yes ] || { echo "the phone is locked"; exit 1; }
+
 if [ "$erase" = erase-android-data ]; then
     # 4 GB of the area are plenty. "sparse" sends only what is not empty
     "$T/mke2fs" -q -t ext4 -b 4096 -m 1 -L second-shift -E android_sparse "$w/data.img" 4G
     "$P" -s "$serial" flash userdata "$w/data.img"
-elif [ -n "$erase" ]; then
-    echo "$erase?"; exit 2
 fi
 "$P" -s "$serial" flash boot "$w/boot.img"
 "$P" -s "$serial" reboot

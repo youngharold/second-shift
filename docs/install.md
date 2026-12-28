@@ -22,7 +22,8 @@ A newer version later: `tools/install.sh SERIAL IMAGE`. The phone may be at work
 
 ## When something goes wrong
 - A crash or a hang starts the system again. The end of its log is kept, for the last eight starts, in `/data/logs`.
-- Three starts in a row that crash within ten minutes: the fourth ends in the fastboot menu, where a computer can take over.
+- Three starts in a row that crash within ten minutes: the fourth ends in the fastboot menu, where a computer can take over. If the phone was a [plug](https://github.com/youngharold/bytesos/blob/main/docs/plug.md) and nobody has said yet that it is off that computer, it switches itself off instead.
+- It was a plug, was restarted, and its screen does not come: hold power and volume down for the fastboot menu, start an image from memory (`tools/phone-boot.sh SERIAL out/second-shift.img`), and in its shell: `storage; rm /data/plug/strange; sync`.
 - It runs, but cannot reach the internet for an hour: it starts again, then after two, four and six hours. `touch /tmp/hands-off` stops that while you work on it.
 - Battery at 48 °C: work, radio, screen and charging stop until it is down to 42 °C, then the phone starts again. At 55 °C it switches off.
 - The storage takes no more writing: it works all the same, but keeps no notes, and a crash ends in the fastboot menu.

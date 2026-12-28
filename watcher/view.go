@@ -129,6 +129,11 @@ func (b *Board) serve(addr string) error {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(b.view())
 	})
+	// What the computer says that this phone has started, see initramfs/plug
+	mux.HandleFunc("GET /computer.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		http.ServeFile(w, r, "/tmp/computer.json")
+	})
 	s := &http.Server{
 		Addr:              addr,
 		ReadTimeout:       5 * time.Second,
@@ -154,7 +159,9 @@ func (b *Board) serve(addr string) error {
 			mux.ServeHTTP(w, r)
 		}),
 	}
-	l, err := net.Listen("tcp", addr)
+	// Only the old kind of address: the new kind exists on the cable alone, and
+	// the computer there is a stranger. See initramfs/plug
+	l, err := net.Listen("tcp4", addr)
 	if err != nil {
 		return err
 	}
