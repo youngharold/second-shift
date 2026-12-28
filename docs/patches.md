@@ -57,3 +57,6 @@ They go on top of Linux 7.4 and the 20 patches of [angler-mainline](https://gith
 | [0052](../patches/0052-soc-qcom-Add-a-module-that-hangs-on-purpose-while-fa.patch) | this project | soc: qcom: Add a module that hangs on purpose while falling asleep |
 | [0053](../patches/0053-watchdog-pm8916-Let-it-run-on-during-suspend-and-res.patch) | this project | watchdog: pm8916: Let it run on during suspend, and reset warm |
 | [0054](../patches/0054-arm64-dts-qcom-angler-Add-the-watchdog-of-the-power-.patch) | this project | arm64: dts: qcom: angler: Add the watchdog of the power chip |
+| [0055](../patches/0055-drm-msm-dsi-Stop-the-error-work-before-the-link-lose.patch) | this project | drm/msm/dsi: Stop the error work before the link loses power |
+| [0056](../patches/0056-drm-panel-samsung-s6e3ha3-angler-Switching-off-alway.patch) | this project | drm/panel: samsung-s6e3ha3-angler: Switching off always succeeds |
+| [0057](../patches/0057-drm-msm-mdp5-Switch-everything-up-to-the-panel-off-b.patch) | this project | drm/msm/mdp5: Switch everything up to the panel off between two pictures |

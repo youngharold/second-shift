@@ -2,5 +2,8 @@
 # Start the phone's screen.
 [ -d /sys/module/panel_samsung_s6e3ha3_angler ] && { echo "already started"; exit 0; }
 # In the background, so a hanging driver cannot take the only shell with it.
-( insmod /lib/panel.ko && echo "second-shift: screen driver loaded" >/dev/kmsg ) &
+# The cursor stands still: blinking is a new picture twice a second, and between
+# two pictures the display engine can be off.
+( insmod /lib/panel.ko && echo "second-shift: screen driver loaded" >/dev/kmsg
+  echo 0 >/sys/class/graphics/fbcon/cursor_blink ) &
 echo "starting the screen, see dmesg"

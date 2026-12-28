@@ -107,7 +107,8 @@ With Wi-Fi, and 37 machines and websites to look at. **Corrected on December 28,
 | Before the four changes below | about 1.3 W (77 samples, 940 to 1857 mW) |
 | After them | 850 mW (125 samples in three and a half minutes, 749 to 2136 mW) |
 | The same, but the cores never switch off and keep their speed after a burst | 926 mW (124 samples, 817 to 2464 mW) |
-| **With our screen driver and the start screen, as it really works** | **1049 mW** (165 new readings in 240 s, 982 to 2416 mW) |
+| With our screen driver and the start screen | 1049 mW (165 new readings in 240 s, 982 to 2416 mW) |
+| **The same, and the display engine rests between two pictures** | **788 mW** (165 new readings in 240 s, 708 to 2164 mW) |
 
 The processor was not the reason. It was idle for more than 99 % of the time. The peaks were the radio: awake it needs about 800 mW more than dozing, and it was hardly ever allowed to doze.
 
@@ -125,7 +126,23 @@ Where the difference comes from, one part switched on after the other on a fresh
 | and the Wi-Fi chip, not joined | 1025 mW (993 to 1048) |
 | and joined to the network | 1112 mW (998 to 1744) |
 
-Our screen driver keeps the display engine of the chip at 400 MHz, although a picture that does not change needs no engine: the panel shows it from its own memory. That is the next thing to fix.
+Our screen driver kept the display engine of the chip at 400 MHz, although a picture that does not change needs no engine: the panel shows it from its own memory. Now the engine, both links to the panel and their clocks go off about a second after the last picture, and the next one switches them on again (patches 0055 to 0057).
+
+| A picture that does not change, no Wi-Fi | Power, in turns within one run |
+| --- | --- |
+| Display engine resting | 694 and 706 mW |
+| Always on | 916 mW |
+
+| Is the picture really still there? | Result |
+| --- | --- |
+| Resting on a white picture | 788 mW |
+| Resting on a black one, before and after | 713 and 709 mW |
+| 90 lines of text at growing distance, 0 to 0.5 s | no error, and at rest again afterwards |
+| Asleep and awake again from rest | works |
+
+White needs more than black on this kind of screen, so the panel goes on shining with everything behind it switched off. Nobody has looked at it for this test, and the figure for one new picture is not measured yet.
+
+A blinking text cursor is a new picture twice a second and kept everything awake. It stands still now.
 
 One of our own scripts made this harder to find. It started to count right after the cable was cut off, and the battery gauge still answered with the charging current for up to ten seconds. That pulled the average down to 751 mW. `draw` waits and counts new readings only.
 

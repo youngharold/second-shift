@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 12:13:46 -0600
+Subject: [PATCH] drm/panel: samsung-s6e3ha3-angler: Switching off always
+ succeeds
+
+The supplies are off at the end, whether the panel has heard the commands or
+not. With an error the panel core went on believing that the panel is on, and
+did not switch it on again.
+---
+ drivers/gpu/drm/panel/panel-samsung-s6e3ha3-angler.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-samsung-s6e3ha3-angler.c b/drivers/gpu/drm/panel/panel-samsung-s6e3ha3-angler.c
+index 55ad6b17e..5bb7c06f0 100644
+--- a/drivers/gpu/drm/panel/panel-samsung-s6e3ha3-angler.c
++++ b/drivers/gpu/drm/panel/panel-samsung-s6e3ha3-angler.c
+@@ -74,7 +74,9 @@ static int angler_unprepare(struct drm_panel *panel)
+ 	msleep(180);
+ 	gpiod_set_value_cansleep(p->reset, 1);
+ 	regulator_bulk_disable(ARRAY_SIZE(p->supplies), p->supplies);
+-	return ctx.accum_err;
++
++	/* It is off now, whether it has heard the commands or not */
++	return 0;
+ }
+ 
+ static const struct drm_display_mode angler_mode = {

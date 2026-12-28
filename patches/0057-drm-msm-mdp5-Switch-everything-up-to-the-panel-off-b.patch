@@ -1,0 +1,477 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 12:13:46 -0600
+Subject: [PATCH] drm/msm/mdp5: Switch everything up to the panel off between
+ two pictures
+
+A panel in command mode shows the last picture from its own memory. Until now
+the display engine, both DSI hosts, their PHYs and the memory vote stayed on
+all the same. Use the self refresh helpers: a while after the last picture the
+whole path goes off, only the panel stays on, and the next picture switches it
+on again.
+
+- Pipes and SMP blocks are given back while resting. Their registers do not
+  survive, so they are set up anew for the next picture.
+- For the vblank code the CRTC stays on. While resting nothing it does may
+  reach the hardware, and there is no counter and no line to read in command
+  mode.
+- The panel wants to be told before it is switched off. Leave self refresh
+  before suspend and shutdown, and let a CRTC that rests be switched off.
+
+On the Nexus 6P the phone draws 0.70 W instead of 0.92 W with a picture on the
+screen that does not change.
+
+The module parameter self_refresh switches it off for comparison.
+---
+ .../gpu/drm/msm/disp/mdp5/mdp5_cmd_encoder.c  |   3 +-
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c     | 109 ++++++++++++++++--
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c  |   1 +
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_irq.c      |   6 +
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h      |   1 +
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c    |   7 ++
+ drivers/gpu/drm/msm/dsi/dsi_manager.c         |  13 +++
+ drivers/gpu/drm/msm/msm_atomic.c              |   5 +
+ drivers/gpu/drm/msm/msm_kms.c                 |  58 +++++++++-
+ 9 files changed, 190 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_cmd_encoder.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_cmd_encoder.c
+index 003c93f7d..0ec461283 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_cmd_encoder.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_cmd_encoder.c
+@@ -136,7 +136,8 @@ void mdp5_cmd_encoder_disable(struct drm_encoder *encoder)
+ 	struct mdp5_interface *intf = mdp5_cmd_enc->intf;
+ 	struct mdp5_pipeline *pipeline = mdp5_crtc_get_pipeline(encoder->crtc);
+ 
+-	if (WARN_ON(!mdp5_cmd_enc->enabled))
++	/* Off already when it is switched off from self refresh */
++	if (!mdp5_cmd_enc->enabled)
+ 		return;
+ 
+ 	pingpong_tearcheck_disable(encoder);
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+index abafa9929..88413a4ba 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+@@ -15,11 +15,21 @@
+ #include <drm/drm_fourcc.h>
+ #include <drm/drm_managed.h>
+ #include <drm/drm_probe_helper.h>
++#include <drm/drm_self_refresh_helper.h>
+ #include <drm/drm_vblank.h>
+ 
+ #include "mdp5_kms.h"
+ #include "msm_gem.h"
+ 
++/*
++ * A panel in command mode shows the last picture from its own memory. Between
++ * two pictures everything up to the panel can be off: this is what the self
++ * refresh helpers do. The panel itself stays on.
++ */
++static bool self_refresh = true;
++module_param(self_refresh, bool, 0644);
++MODULE_PARM_DESC(self_refresh, "command mode: display engine and link off between two pictures");
++
+ #define CURSOR_WIDTH	64
+ #define CURSOR_HEIGHT	64
+ 
+@@ -28,6 +38,8 @@ struct mdp5_crtc {
+ 	int id;
+ 	bool enabled;
+ 	int mem_bw;	/* MB/s, while enabled */
++	bool cmd_mode;
++	bool resting;	/* in self refresh: no clocks, no power, no registers */
+ 
+ 	spinlock_t lm_lock;     /* protect REG_MDP5_LM_* registers */
+ 
+@@ -178,6 +190,7 @@ static void mdp5_crtc_flip_cleanup(struct drm_device *dev, void *ptr)
+ {
+ 	struct mdp5_crtc *mdp5_crtc = ptr;
+ 
++	drm_self_refresh_helper_cleanup(&mdp5_crtc->base);
+ 	drm_flip_work_cleanup(&mdp5_crtc->unref_cursor_work);
+ }
+ 
+@@ -478,6 +491,10 @@ static u32 mdp5_crtc_get_vblank_counter(struct drm_crtc *crtc)
+ {
+ 	struct drm_encoder *encoder;
+ 
++	/* There is no counter, and the hardware may be off */
++	if (to_mdp5_crtc(crtc)->cmd_mode)
++		return 0;
++
+ 	encoder = get_encoder_from_crtc(crtc);
+ 	if (!encoder)
+ 		return 0;
+@@ -485,30 +502,80 @@ static u32 mdp5_crtc_get_vblank_counter(struct drm_crtc *crtc)
+ 	return mdp5_encoder_get_framecount(encoder);
+ }
+ 
++static bool mdp5_crtc_get_vblank_timestamp(struct drm_crtc *crtc, int *max_error,
++					   ktime_t *vblank_time, bool in_vblank_irq)
++{
++	/* The line counter says nothing about the panel, and the hardware may be off */
++	if (to_mdp5_crtc(crtc)->cmd_mode)
++		return false;
++
++	return drm_crtc_vblank_helper_get_vblank_timestamp(crtc, max_error,
++							   vblank_time, in_vblank_irq);
++}
++
++bool mdp5_crtc_resting(struct drm_crtc *crtc)
++{
++	return READ_ONCE(to_mdp5_crtc(crtc)->resting);
++}
++
+ static void mdp5_crtc_atomic_disable(struct drm_crtc *crtc,
+ 				     struct drm_atomic_commit *state)
+ {
+ 	struct mdp5_crtc *mdp5_crtc = to_mdp5_crtc(crtc);
+ 	struct mdp5_crtc_state *mdp5_cstate = to_mdp5_crtc_state(crtc->state);
+ 	struct mdp5_kms *mdp5_kms = get_kms(crtc);
++	struct msm_kms *kms = &mdp5_kms->base.base;
+ 	struct device *dev = &mdp5_kms->pdev->dev;
+ 	unsigned long flags;
+ 
+ 	DBG("%s", crtc->name);
+ 
++	if (mdp5_crtc->resting) {
++		/* The hardware is off already */
++		WRITE_ONCE(mdp5_crtc->resting, false);
++		drm_crtc_vblank_off(crtc);
++		mdp5_need_bandwidth(mdp5_kms, -mdp5_crtc->mem_bw);
++		goto send_event;
++	}
++
+ 	if (WARN_ON(!mdp5_crtc->enabled))
+ 		return;
+ 
+-	/* Disable/save vblank irq handling before power is disabled */
+-	drm_crtc_vblank_off(crtc);
++	if (crtc->state->self_refresh_active) {
++		/*
++		 * For the vblank code the CRTC is still on. It may enable the
++		 * interrupt or, from a timer, disable it: not in the hardware.
++		 */
++		WRITE_ONCE(mdp5_crtc->resting, true);
++		flush_workqueue(kms->wq);
++		mdp_update_vblank_mask(&mdp5_kms->base, mdp5_crtc->vblank.irqmask, false);
++		mdp_irq_unregister(&mdp5_kms->base, &mdp5_crtc->vblank);
++	} else {
++		/* Disable/save vblank irq handling before power is disabled */
++		drm_crtc_vblank_off(crtc);
++		flush_workqueue(kms->wq);
++	}
+ 
+ 	if (mdp5_cstate->cmd_mode)
+ 		mdp_irq_unregister(&mdp5_kms->base, &mdp5_crtc->pp_done);
+ 
+ 	mdp_irq_unregister(&mdp5_kms->base, &mdp5_crtc->err);
+-	mdp5_need_bandwidth(mdp5_kms, -mdp5_crtc->mem_bw);
++
++	/* An interrupt that still runs reads registers */
++	synchronize_irq(kms->irq);
++
++	/* Nobody waits for the next picture of a resting CRTC */
++	if (mdp5_crtc->resting)
++		drm_crtc_handle_vblank(crtc);
++
++	/* While resting, runtime suspend takes the vote back */
++	if (!mdp5_crtc->resting)
++		mdp5_need_bandwidth(mdp5_kms, -mdp5_crtc->mem_bw);
+ 	pm_runtime_put_sync(dev);
+ 
++	mdp5_crtc->enabled = false;
++
++send_event:
+ 	if (crtc->state->event && !crtc->state->active) {
+ 		WARN_ON(mdp5_crtc->event);
+ 		spin_lock_irqsave(&mdp5_kms->dev->event_lock, flags);
+@@ -516,8 +583,6 @@ static void mdp5_crtc_atomic_disable(struct drm_crtc *crtc,
+ 		crtc->state->event = NULL;
+ 		spin_unlock_irqrestore(&mdp5_kms->dev->event_lock, flags);
+ 	}
+-
+-	mdp5_crtc->enabled = false;
+ }
+ 
+ static void mdp5_crtc_vblank_on(struct drm_crtc *crtc)
+@@ -547,11 +612,20 @@ static void mdp5_crtc_atomic_enable(struct drm_crtc *crtc,
+ 
+ 	pm_runtime_get_sync(dev);
+ 
+-	/* One layer over the whole screen, and the same again to be on the safe side */
+-	mdp5_crtc->mem_bw = crtc->state->adjusted_mode.clock * 4 / 1000 * 2;
+-	mdp5_need_bandwidth(mdp5_kms, mdp5_crtc->mem_bw);
++	mdp5_crtc->cmd_mode = mdp5_cstate->cmd_mode;
+ 
+-	if (mdp5_crtc->lm_cursor_enabled) {
++	if (mdp5_crtc->resting) {
++		/* Forget what the vblank code enabled in the meantime */
++		WRITE_ONCE(mdp5_crtc->resting, false);
++		drm_crtc_vblank_off(crtc);
++	} else {
++		/* One layer over the whole screen, and the same again to be on the safe side */
++		mdp5_crtc->mem_bw = crtc->state->adjusted_mode.clock * 4 / 1000 * 2;
++		mdp5_need_bandwidth(mdp5_kms, mdp5_crtc->mem_bw);
++	}
++
++	/* There is no LM cursor over two mixers */
++	if (mdp5_crtc->lm_cursor_enabled && !mdp5_cstate->pipeline.r_mixer) {
+ 		/*
+ 		 * Restore LM cursor state, as it might have been lost
+ 		 * with suspend:
+@@ -719,6 +793,11 @@ static int mdp5_crtc_atomic_check(struct drm_crtc *crtc,
+ 
+ 	DBG("%s: check", crtc->name);
+ 
++	/* The timer of the helpers also runs out for a CRTC that was switched off */
++	if (crtc_state->self_refresh_active &&
++	    (!self_refresh || !drm_atomic_get_old_crtc_state(state, crtc)->active))
++		return -EBUSY;
++
+ 	drm_atomic_crtc_state_for_each_plane_state(plane, pstate, crtc_state) {
+ 		struct mdp5_plane_state *mdp5_pstate =
+ 				to_mdp5_plane_state(pstate);
+@@ -816,6 +895,10 @@ static void mdp5_crtc_atomic_flush(struct drm_crtc *crtc,
+ 
+ 	DBG("%s: event: %p", crtc->name, crtc->state->event);
+ 
++	/* Switched off, or to self refresh: there is nothing to start */
++	if (!crtc->state->active)
++		return;
++
+ 	WARN_ON(mdp5_crtc->event);
+ 
+ 	spin_lock_irqsave(&dev->event_lock, flags);
+@@ -1165,7 +1248,7 @@ static const struct drm_crtc_funcs mdp5_crtc_no_lm_cursor_funcs = {
+ 	.get_vblank_counter = mdp5_crtc_get_vblank_counter,
+ 	.enable_vblank  = msm_crtc_enable_vblank,
+ 	.disable_vblank = msm_crtc_disable_vblank,
+-	.get_vblank_timestamp = drm_crtc_vblank_helper_get_vblank_timestamp,
++	.get_vblank_timestamp = mdp5_crtc_get_vblank_timestamp,
+ };
+ 
+ static const struct drm_crtc_funcs mdp5_crtc_funcs = {
+@@ -1180,7 +1263,7 @@ static const struct drm_crtc_funcs mdp5_crtc_funcs = {
+ 	.get_vblank_counter = mdp5_crtc_get_vblank_counter,
+ 	.enable_vblank  = msm_crtc_enable_vblank,
+ 	.disable_vblank = msm_crtc_disable_vblank,
+-	.get_vblank_timestamp = drm_crtc_vblank_helper_get_vblank_timestamp,
++	.get_vblank_timestamp = mdp5_crtc_get_vblank_timestamp,
+ };
+ 
+ static const struct drm_crtc_helper_funcs mdp5_crtc_helper_funcs = {
+@@ -1375,5 +1458,9 @@ struct drm_crtc *mdp5_crtc_init(struct drm_device *dev,
+ 
+ 	drm_crtc_helper_add(crtc, &mdp5_crtc_helper_funcs);
+ 
++	ret = drm_self_refresh_helper_init(crtc);
++	if (ret)
++		return ERR_PTR(ret);
++
+ 	return crtc;
+ }
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c
+index eaba3b2d7..4050a4d43 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c
+@@ -224,6 +224,7 @@ static int mdp5_encoder_atomic_check(struct drm_encoder *encoder,
+ 
+ 	mdp5_cstate->ctl = ctl;
+ 	mdp5_cstate->pipeline.intf = intf;
++	conn_state->self_refresh_aware = intf->mode == MDP5_INTF_DSI_MODE_COMMAND;
+ 
+ 	/*
+ 	 * This is a bit awkward, but we want to flush the CTL and hit the
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_irq.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_irq.c
+index b40ed3a84..d043c3f18 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_irq.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_irq.c
+@@ -103,6 +103,9 @@ int mdp5_enable_vblank(struct msm_kms *kms, struct drm_crtc *crtc)
+ 	struct mdp5_kms *mdp5_kms = to_mdp5_kms(to_mdp_kms(kms));
+ 	struct device *dev = &mdp5_kms->pdev->dev;
+ 
++	if (mdp5_crtc_resting(crtc))
++		return 0;
++
+ 	pm_runtime_get_sync(dev);
+ 	mdp_update_vblank_mask(to_mdp_kms(kms),
+ 			mdp5_crtc_vblank(crtc), true);
+@@ -116,6 +119,9 @@ void mdp5_disable_vblank(struct msm_kms *kms, struct drm_crtc *crtc)
+ 	struct mdp5_kms *mdp5_kms = to_mdp5_kms(to_mdp_kms(kms));
+ 	struct device *dev = &mdp5_kms->pdev->dev;
+ 
++	if (mdp5_crtc_resting(crtc))
++		return;
++
+ 	pm_runtime_get_sync(dev);
+ 	mdp_update_vblank_mask(to_mdp_kms(kms),
+ 			mdp5_crtc_vblank(crtc), false);
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
+index 266e44396..9f54b4c9b 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
+@@ -291,6 +291,7 @@ struct mdp5_hw_mixer *mdp5_crtc_get_mixer(struct drm_crtc *crtc);
+ struct mdp5_pipeline *mdp5_crtc_get_pipeline(struct drm_crtc *crtc);
+ void mdp5_crtc_set_pipeline(struct drm_crtc *crtc);
+ void mdp5_crtc_wait_for_commit_done(struct drm_crtc *crtc);
++bool mdp5_crtc_resting(struct drm_crtc *crtc);
+ struct drm_crtc *mdp5_crtc_init(struct drm_device *dev,
+ 				struct drm_plane *plane,
+ 				struct drm_plane *cursor_plane, int id);
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
+index 2ff990fea..390c43b44 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
+@@ -215,6 +215,13 @@ static int mdp5_plane_atomic_check_with_state(struct drm_crtc_state *crtc_state,
+ 	if (ret)
+ 		return ret;
+ 
++	/*
++	 * The registers of the pipes and of their SMP blocks do not survive self
++	 * refresh. Give them back, then they are set up anew for the next picture.
++	 */
++	if (crtc_state->self_refresh_active)
++		state->visible = false;
++
+ 	if (plane_enabled(state)) {
+ 		unsigned int rotation;
+ 		const struct msm_format *format;
+diff --git a/drivers/gpu/drm/msm/dsi/dsi_manager.c b/drivers/gpu/drm/msm/dsi/dsi_manager.c
+index 531d4ff78..20b9d79d5 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi_manager.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_manager.c
+@@ -275,6 +275,16 @@ static void dsi_mgr_bridge_power_off(struct drm_bridge *bridge)
+ 	dsi_mgr_phy_disable(id);
+ }
+ 
++/* In self refresh the link is off, and only the panel is on */
++static bool dsi_mgr_bridge_was_resting(struct drm_bridge *bridge,
++				       struct drm_atomic_commit *commit)
++{
++	struct drm_crtc *crtc = drm_atomic_get_old_crtc_for_encoder(commit, bridge->encoder);
++	struct drm_crtc_state *old_state = crtc ? drm_atomic_get_old_crtc_state(commit, crtc) : NULL;
++
++	return old_state && old_state->self_refresh_active;
++}
++
+ static void dsi_mgr_bridge_pre_enable(struct drm_bridge *bridge,
+ 				      struct drm_atomic_commit *commit)
+ {
+@@ -344,6 +354,9 @@ static void dsi_mgr_bridge_post_disable(struct drm_bridge *bridge,
+ 
+ 	DBG("id=%d", id);
+ 
++	if (dsi_mgr_bridge_was_resting(bridge, commit))
++		return;
++
+ 	/*
+ 	 * Do nothing with the host if it is slave-DSI in case of bonded DSI.
+ 	 * It is safe to call dsi_mgr_phy_disable() here because a single PHY
+diff --git a/drivers/gpu/drm/msm/msm_atomic.c b/drivers/gpu/drm/msm/msm_atomic.c
+index a8babf1db..a296dfa4a 100644
+--- a/drivers/gpu/drm/msm/msm_atomic.c
++++ b/drivers/gpu/drm/msm/msm_atomic.c
+@@ -200,6 +200,11 @@ int msm_atomic_check(struct drm_device *dev, struct drm_atomic_commit *state)
+ 			new_crtc_state->mode_changed = true;
+ 			state->allow_modeset = true;
+ 		}
++
++		/* In self refresh the CRTC is not active, but the panel is on */
++		if (old_crtc_state->self_refresh_active &&
++		    !new_crtc_state->active && !new_crtc_state->self_refresh_active)
++			new_crtc_state->active_changed = true;
+ 	}
+ 
+ 	if (kms && kms->funcs && kms->funcs->check_mode_changed)
+diff --git a/drivers/gpu/drm/msm/msm_kms.c b/drivers/gpu/drm/msm/msm_kms.c
+index e5d0ea629..63a49bb14 100644
+--- a/drivers/gpu/drm/msm/msm_kms.c
++++ b/drivers/gpu/drm/msm/msm_kms.c
+@@ -10,6 +10,7 @@
+ #include <linux/sched/mm.h>
+ #include <uapi/linux/sched/types.h>
+ 
++#include <drm/drm_atomic.h>
+ #include <drm/drm_drv.h>
+ #include <drm/drm_mode_config.h>
+ #include <drm/drm_vblank.h>
+@@ -339,6 +340,58 @@ int msm_drm_kms_init(struct device *dev, const struct drm_driver *drv)
+ 	return ret;
+ }
+ 
++/*
++ * The panel wants to be told before it loses power, and in self refresh there
++ * is no link to tell it. An empty commit ends self refresh.
++ */
++static void msm_kms_leave_self_refresh(struct drm_device *dev)
++{
++	struct drm_modeset_acquire_ctx ctx;
++	struct drm_atomic_commit *state;
++	struct drm_crtc_state *crtc_state;
++	struct drm_crtc *crtc;
++	bool any = false;
++	int ret;
++
++	state = drm_atomic_commit_alloc(dev);
++	if (!state)
++		return;
++
++	drm_modeset_acquire_init(&ctx, 0);
++	state->acquire_ctx = &ctx;
++retry:
++	ret = drm_modeset_lock_all_ctx(dev, &ctx);
++	if (ret)
++		goto out;
++
++	any = false;
++	drm_for_each_crtc(crtc, dev) {
++		if (!crtc->state || !crtc->state->self_refresh_active)
++			continue;
++		crtc_state = drm_atomic_get_crtc_state(state, crtc);
++		if (IS_ERR(crtc_state)) {
++			ret = PTR_ERR(crtc_state);
++			goto out;
++		}
++		any = true;
++	}
++	if (any)
++		ret = drm_atomic_commit(state);
++out:
++	if (ret == -EDEADLK) {
++		drm_atomic_commit_clear(state);
++		ret = drm_modeset_backoff(&ctx);
++		if (!ret)
++			goto retry;
++	}
++	if (ret)
++		drm_warn(dev, "cannot leave self refresh: %d\n", ret);
++
++	drm_atomic_commit_put(state);
++	drm_modeset_drop_locks(&ctx);
++	drm_modeset_acquire_fini(&ctx);
++}
++
+ int msm_kms_pm_prepare(struct device *dev)
+ {
+ 	struct msm_drm_private *priv = dev_get_drvdata(dev);
+@@ -347,6 +400,7 @@ int msm_kms_pm_prepare(struct device *dev)
+ 	if (!priv || !priv->kms)
+ 		return 0;
+ 
++	msm_kms_leave_self_refresh(ddev);
+ 	return drm_mode_config_helper_suspend(ddev);
+ }
+ 
+@@ -373,8 +427,10 @@ void msm_kms_shutdown(struct platform_device *pdev)
+ 	 * msm_drm_init, drm_dev->registered is used as an indicator that the
+ 	 * shutdown will be successful.
+ 	 */
+-	if (drm && drm->registered && priv->kms)
++	if (drm && drm->registered && priv->kms) {
++		msm_kms_leave_self_refresh(drm);
+ 		drm_atomic_helper_shutdown(drm);
++	}
+ }
+ 
+ void msm_drm_kms_post_init(struct device *dev)

@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 12:13:46 -0600
+Subject: [PATCH] drm/msm/dsi: Stop the error work before the link loses power
+
+The error work reads and writes registers of the host. It is started by the
+interrupt handler and nothing waited for it, so it could still run after the
+host was switched off. Wait for it once the interrupt is off, and mask the
+error interrupts so that a PLL that is switched off cannot raise one.
+---
+ drivers/gpu/drm/msm/dsi/dsi_host.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
+index 78f0fd259..fc16a88f9 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -2434,6 +2434,10 @@ void msm_dsi_host_disable_irq(struct mipi_dsi_host *host)
+ 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+ 
+ 	disable_irq(msm_host->irq);
++
++	/* The link may lose its power next, and the error work reads registers */
++	cancel_work_sync(&msm_host->err_work);
++	dsi_intr_ctrl(msm_host, DSI_IRQ_MASK_ERROR, 0);
+ }
+ 
+ int msm_dsi_host_enable(struct mipi_dsi_host *host)
