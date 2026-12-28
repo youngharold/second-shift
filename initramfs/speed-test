@@ -1,0 +1,17 @@
+#!/bin/sh
+# speed-test KHZ...   set each speed, then check calculations on all cores at once
+# Afterwards the kernel chooses the speed again.
+f=/sys/devices/system/cpu/cpu0/cpufreq
+trap "echo schedutil >$f/scaling_governor" EXIT
+echo userspace >$f/scaling_governor
+[ -s /tmp/data ] || { dd if=/dev/urandom of=/tmp/data bs=1M count=16 2>/dev/null; for i in 1 2 3; do sha256sum /tmp/data; done | sort -u >/tmp/good; }
+[ "$(wc -l </tmp/good)" = 1 ] || { echo "the reference is not stable"; exit 1; }
+for k in "$@"; do
+    echo "$k" >$f/scaling_setspeed || { echo "$k refused"; exit 1; }
+    for c in 0 1 2 3; do (for i in 1 2 3; do sha256sum /tmp/data; done >/tmp/sum$c) & done
+    wait %1 %2 %3 %4 2>/dev/null || wait
+    bad=$(cat /tmp/sum? | grep -vcxF "$(cat /tmp/good)"); all=$(cat /tmp/sum? | wc -l)
+    hot=0; for z in /sys/class/thermal/thermal_zone*/temp; do t=$(cat $z); [ $t -gt $hot ] && hot=$t; done
+    echo "set $((k / 1000)): real $(mhz 0 | cut -d' ' -f3) and $(mhz 3 | cut -d' ' -f3) MHz, $(power | sed -n 's/^core supply: *//p'), $((all - bad)) of 12 right, hottest $((hot / 1000)) C"
+    [ "$bad" = 0 ] && [ "$all" = 12 ] || { echo "WRONG RESULT, stopping"; exit 1; }
+done

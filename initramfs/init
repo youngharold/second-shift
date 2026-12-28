@@ -12,9 +12,27 @@ mount -t pstore pstore /sys/fs/pstore 2>/dev/null
 
 say() { echo "second-shift: $*" >/dev/kmsg; }
 
-# Go back to Android by itself after 30 minutes. "touch /tmp/stay" prevents it.
-# This starts first, so nothing below can stop it.
-( sleep 1800; [ -e /tmp/stay ] || { say "time is up, restarting"; reboot -f; } ) &
+# Go back to Android by itself after 30 minutes, unless the battery gauge works
+# and somebody ran "touch /tmp/stay". This starts first, so nothing below can
+# stop it.
+#
+# After that, watch the battery. Charging stays with the phone's own hardware.
+# Too hot, or no reading for five minutes: back to Android, which looks after
+# the battery itself. Nearly empty: switch off.
+(
+    b=/sys/class/power_supply/battery
+    s=0; blind=0
+    while :; do
+        sleep 30; s=$((s + 30))
+        t=$(cat $b/temp 2>/dev/null); c=$(cat $b/capacity 2>/dev/null)
+        case "$t$c" in ''|*[!0-9]*) blind=$((blind + 1)); t=0; c=100 ;; *) blind=0 ;; esac
+        [ "$t" -ge 480 ] && { say "battery at $t tenths of a degree, back to Android"; reboot -f; }
+        [ "$c" -le 4 ] && { say "battery at $c percent, switching off"; poweroff -f; }
+        [ $s -ge 1800 ] || continue
+        [ -e /tmp/stay ] || { say "time is up, back to Android"; reboot -f; }
+        [ $blind -ge 10 ] && { say "no battery reading, back to Android"; reboot -f; }
+    done
+) &
 
 # The screen is only needed when nobody is on the USB cable. A fault in its
 # driver can hang the phone, so with a cable it is started by hand: "screen".

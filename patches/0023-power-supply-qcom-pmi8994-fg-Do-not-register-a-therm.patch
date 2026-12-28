@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 01:09:18 -0600
+Subject: [PATCH 23/23] power: supply: qcom-pmi8994-fg: Do not register a
+ thermal zone
+
+The gauge can take more than a second to open its memory for a reading. As a
+thermal zone it held up the registration of every cooling device, and with
+it the start of the CPU frequency driver, by six seconds.
+---
+ drivers/power/supply/qcom-pmi8994-fg.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/power/supply/qcom-pmi8994-fg.c b/drivers/power/supply/qcom-pmi8994-fg.c
+index e83d6f9c0..25ddf0b61 100644
+--- a/drivers/power/supply/qcom-pmi8994-fg.c
++++ b/drivers/power/supply/qcom-pmi8994-fg.c
+@@ -783,6 +783,8 @@ static const struct power_supply_desc fg_desc = {
+ 	.num_properties = ARRAY_SIZE(fg_props),
+ 	.get_property = fg_get_property,
+ 	.external_power_changed = fg_external_power_changed,
++	/* A reading can take over a second, too slow for a thermal zone */
++	.no_thermal = true,
+ };
+ 
+ static int fg_parse_dt(struct pmi8994_fg *fg)

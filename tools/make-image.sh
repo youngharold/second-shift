@@ -10,10 +10,14 @@ mkdir -p "$r/bin" "$r/lib" "$r/proc" "$r/sys" "$r/dev" "$r/tmp"
 cp "$(command -v busybox)" "$r/bin/busybox"
 ln -s busybox "$r/bin/sh"
 cp "$here/initramfs/init" "$r/init"
-cp "$here/initramfs/report" "$here/initramfs/wake-core" "$here/initramfs/screen" "$r/bin/"
+cp "$here/initramfs/report" "$here/initramfs/wake-core" "$here/initramfs/screen" "$here/initramfs/power" "$here/initramfs/speed-test" \
+    "$here/initramfs/wifi-start" "$here/initramfs/wifi-hook" "$r/bin/"
+mkdir -p "$r/etc"; ln -s /tmp/resolv.conf "$r/etc/resolv.conf"
 gcc -Os -Wall -static -nostdlib -ffreestanding -fno-stack-protector -Wl,--build-id=none,-z,noseparate-code -s \
     -o "$r/bin/to-menu" "$here/initramfs/to-menu.c"
-cp "$k/panel.ko" "$r/lib/panel.ko"
+gcc -O2 -Wall -static -s -o "$r/bin/mhz" "$here/initramfs/mhz.c"
+gcc -O2 -Wall -static -s -o "$r/bin/wifi" "$here/initramfs/wifi.c"
+cp "$k"/*.ko "$r/lib/"
 chmod 755 "$r/init" "$r/bin/"*
 (cd "$r" && find . | LC_ALL=C sort | cpio --quiet -o -H newc -R 0:0) | gzip -9n >"$w/ramdisk"
 

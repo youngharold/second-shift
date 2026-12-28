@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: davigamer987 <davimarchesiprimo@gmail.com>
+Date: Mon, 23 Nov 2026 15:09:21 +0100
+Subject: [PATCH 19/23] arm64: dts: qcom: msm8994: Fix the BLSP1 I2C5 DMA
+ controller
+
+blsp1_i2c5 is a BLSP1 QUP (its clocks are GCC_BLSP1_QUP5_I2C_APPS_CLK
+and GCC_BLSP1_AHB_CLK, like the other blsp1_* nodes) but its dmas point
+at pipes 20/21 of blsp2_dma. Those pipes belong to BLSP2 QUP5, which is
+blsp2_i2c5 (the speaker amplifier bus on the OnePlus 2), so using both
+buses would hand the same BAM pipes to two QUPs and give QUP5 of BLSP1
+a DMA engine that cannot reach it.
+
+The BLSP1 pipes follow 10 + 2 * QUP (QUP1 12/13, QUP2 14/15, QUP4
+18/19, QUP6 22/23), so QUP5 is blsp1_dma 20/21.
+
+Assisted-by: LLM
+---
+ arch/arm64/boot/dts/qcom/msm8994.dtsi | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994.dtsi b/arch/arm64/boot/dts/qcom/msm8994.dtsi
+index 166ba4a42..c4a691739 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8994.dtsi
+@@ -645,7 +645,7 @@ blsp1_i2c5: i2c@f9927000 {
+ 				 <&gcc GCC_BLSP1_AHB_CLK>;
+ 			clock-names = "core", "iface";
+ 			clock-frequency = <400000>;
+-			dmas = <&blsp2_dma 20>, <&blsp2_dma 21>;
++			dmas = <&blsp1_dma 20>, <&blsp1_dma 21>;
+ 			dma-names = "tx", "rx";
+ 			pinctrl-names = "default", "sleep";
+ 			pinctrl-0 = <&i2c5_default>;

@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:47:24 -0600
+Subject: [PATCH 20/23] arm64: dts: qcom: pmi8994: Add the fuel gauge
+
+---
+ arch/arm64/boot/dts/qcom/pmi8994.dtsi | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/pmi8994.dtsi b/arch/arm64/boot/dts/qcom/pmi8994.dtsi
+index 9ee59e6d2..50821bfd0 100644
+--- a/arch/arm64/boot/dts/qcom/pmi8994.dtsi
++++ b/arch/arm64/boot/dts/qcom/pmi8994.dtsi
+@@ -29,6 +29,12 @@ pmi8994_mpps: mpps@a000 {
+ 			interrupt-controller;
+ 			#interrupt-cells = <2>;
+ 		};
++
++		pmi8994_fg: fuel-gauge@4000 {
++			compatible = "qcom,pmi8994-fg";
++			reg = <0x4000>;
++			status = "disabled";
++		};
+ 	};
+ 
+ 	pmic@3 {

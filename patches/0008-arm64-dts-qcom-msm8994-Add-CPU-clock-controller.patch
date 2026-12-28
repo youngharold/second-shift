@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: davigamer987 <davimarchesiprimo@gmail.com>
+Date: Fri, 13 Nov 2026 07:06:24 +0100
+Subject: [PATCH 08/23] arm64: dts: qcom: msm8994: Add CPU clock controller
+
+Describe the CPU clock controller and clock the CPUs from it. Boards
+still need operating points and CPU supplies before cpufreq can use
+it.
+
+Assisted-by: LLM
+---
+ arch/arm64/boot/dts/qcom/msm8994.dtsi | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994.dtsi b/arch/arm64/boot/dts/qcom/msm8994.dtsi
+index b5cbdd620..a81fc3203 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8994.dtsi
+@@ -48,6 +48,7 @@ cpu0: cpu@0 {
+ 			compatible = "arm,cortex-a53";
+ 			reg = <0x0 0x0>;
+ 			enable-method = "psci";
++			clocks = <&cpucc 0>;
+ 			next-level-cache = <&l2_0>;
+ 			l2_0: l2-cache {
+ 				compatible = "cache";
+@@ -61,6 +62,7 @@ cpu1: cpu@1 {
+ 			compatible = "arm,cortex-a53";
+ 			reg = <0x0 0x1>;
+ 			enable-method = "psci";
++			clocks = <&cpucc 0>;
+ 			next-level-cache = <&l2_0>;
+ 		};
+ 
+@@ -69,6 +71,7 @@ cpu2: cpu@2 {
+ 			compatible = "arm,cortex-a53";
+ 			reg = <0x0 0x2>;
+ 			enable-method = "psci";
++			clocks = <&cpucc 0>;
+ 			next-level-cache = <&l2_0>;
+ 		};
+ 
+@@ -77,6 +80,7 @@ cpu3: cpu@3 {
+ 			compatible = "arm,cortex-a53";
+ 			reg = <0x0 0x3>;
+ 			enable-method = "psci";
++			clocks = <&cpucc 0>;
+ 			next-level-cache = <&l2_0>;
+ 		};
+ 
+@@ -85,6 +89,7 @@ cpu4: cpu@100 {
+ 			compatible = "arm,cortex-a57";
+ 			reg = <0x0 0x100>;
+ 			enable-method = "psci";
++			clocks = <&cpucc 1>;
+ 			next-level-cache = <&l2_1>;
+ 			l2_1: l2-cache {
+ 				compatible = "cache";
+@@ -98,6 +103,7 @@ cpu5: cpu@101 {
+ 			compatible = "arm,cortex-a57";
+ 			reg = <0x0 0x101>;
+ 			enable-method = "psci";
++			clocks = <&cpucc 1>;
+ 			next-level-cache = <&l2_1>;
+ 		};
+ 
+@@ -106,6 +112,7 @@ cpu6: cpu@102 {
+ 			compatible = "arm,cortex-a57";
+ 			reg = <0x0 0x102>;
+ 			enable-method = "psci";
++			clocks = <&cpucc 1>;
+ 			next-level-cache = <&l2_1>;
+ 		};
+ 
+@@ -114,6 +121,7 @@ cpu7: cpu@103 {
+ 			compatible = "arm,cortex-a57";
+ 			reg = <0x0 0x103>;
+ 			enable-method = "psci";
++			clocks = <&cpucc 1>;
+ 			next-level-cache = <&l2_1>;
+ 		};
+ 
+@@ -363,6 +371,17 @@ apcs: mailbox@f900d000 {
+ 			#mbox-cells = <1>;
+ 		};
+ 
++		cpucc: clock-controller@f9015000 {
++			compatible = "qcom,msm8994-cpucc";
++			reg = <0xf9015000 0x1000>,
++			      <0xf9016000 0x1000>,
++			      <0xf900f000 0x1000>;
++			clocks = <&xo_board>;
++			clock-names = "xo";
++			#clock-cells = <1>;
++			qcom,apcs = <&apcs>;
++		};
++
+ 		watchdog@f9017000 {
+ 			compatible = "qcom,apss-wdt-msm8994", "qcom,kpss-wdt";
+ 			reg = <0xf9017000 0x1000>;

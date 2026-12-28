@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Run commands on the test system over the USB cable and print the answers.
 
-phone-shell.py [--wait SECONDS] [--timeout SECONDS] COMMAND [COMMAND ...]
+phone-shell.py [--wait SECONDS] [--timeout SECONDS] [--put FILE] [COMMAND ...]
 Each command gets its own time limit. A command that never answers is
-reported, and the ones after it are not sent.
+reported, and the ones after it are not sent. --put first writes what comes in
+on standard input to FILE on the phone. It never prints the contents.
 """
 import argparse
+import base64
 import glob
+import hashlib
 import os
 import select
 import sys
@@ -16,8 +19,10 @@ import time
 p = argparse.ArgumentParser()
 p.add_argument("--wait", type=float, default=5, help="wait this long for the phone to appear")
 p.add_argument("--timeout", type=float, default=15, help="time limit for each command")
-p.add_argument("commands", nargs="+")
+p.add_argument("--put", metavar="FILE", help="write standard input to this file on the phone")
+p.add_argument("commands", nargs="*")
 a = p.parse_args()
+put = sys.stdin.buffer.read() if a.put else None
 
 end = time.time() + a.wait
 while True:
@@ -68,6 +73,17 @@ send("\nstty -echo; PS1=; echo rea''dy\n")
 if not read_until(b"ready", 8)[1]:
     sys.exit(f"{ports[0]} does not answer")
 read_until(b"\x00", 0.5)
+if a.put:
+    # The name is not quoted, so keep it simple
+    if not all(c.isalnum() or c in "/._-" for c in a.put):
+        sys.exit("--put: only letters, digits and /._- in the file name")
+    send(f"rm -f {a.put}; umask 077; base64 -d >{a.put} <<'E_O_F'\n{base64.encodebytes(put).decode()}E_O_F\n")
+    want = hashlib.sha256(put).hexdigest()
+    send(f"umask 022; sha256sum {a.put} | cut -c1-64; echo; echo put''done\n")
+    out, ok = read_until(b"putdone", 10 + len(put) / 20000)
+    if not ok or want.encode() not in out:
+        sys.exit(f"{a.put} did not arrive intact")
+    print(f"{a.put}: {len(put)} bytes, arrived intact", flush=True)
 for n, c in enumerate(a.commands):
     mark = f"end-of-{n}-{os.getpid()}"
     print(f"$ {c}", flush=True)

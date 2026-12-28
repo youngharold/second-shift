@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:47:03 -0600
+Subject: [PATCH 18/23] power: supply: qcom-pmi8994-fg: Add a read-only mode
+
+The driver changes two settings of the gauge even when the device tree
+gives none. Add a property for boards that only want to watch the battery.
+---
+ .../bindings/power/supply/qcom,pmi8994-fg.yaml    |  5 +++++
+ drivers/power/supply/qcom-pmi8994-fg.c            | 15 +++++++++++++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/power/supply/qcom,pmi8994-fg.yaml b/Documentation/devicetree/bindings/power/supply/qcom,pmi8994-fg.yaml
+index 48ff8ac99..37f4dd461 100644
+--- a/Documentation/devicetree/bindings/power/supply/qcom,pmi8994-fg.yaml
++++ b/Documentation/devicetree/bindings/power/supply/qcom,pmi8994-fg.yaml
+@@ -73,6 +73,11 @@ properties:
+   qcom,resume-soc:
+     $ref: /schemas/types.yaml#/definitions/uint32
+ 
++  qcom,read-only:
++    type: boolean
++    description:
++      Only read the gauge. Do not change its settings or its battery profile.
++
+   monitored-battery: true
+ 
+ required:
+diff --git a/drivers/power/supply/qcom-pmi8994-fg.c b/drivers/power/supply/qcom-pmi8994-fg.c
+index ed7465cbc..e83d6f9c0 100644
+--- a/drivers/power/supply/qcom-pmi8994-fg.c
++++ b/drivers/power/supply/qcom-pmi8994-fg.c
+@@ -181,6 +181,9 @@ static int fg_req_access(struct pmi8994_fg *fg)
+ 		if (time_after(jiffies, timeout)) {
+ 			dev_info_ratelimited(fg->dev,
+ 					     "MEMIF access timed out\n");
++			/* Do not leave the request standing */
++			fg_masked_write(fg, fg->mem_base + MEM_INTF_CFG,
++					RIF_MEM_ACCESS_REQ, 0);
+ 			return -ETIMEDOUT;
+ 		}
+ 		usleep_range(1000, 2000);
+@@ -561,6 +564,16 @@ static int fg_apply_board_settings(struct pmi8994_fg *fg)
+ 	u8 jeita[4], data[2];
+ 	int i, rc;
+ 
++	/* Only watch the battery, keep what the vendor firmware has set up */
++	if (device_property_read_bool(fg->dev, "qcom,read-only")) {
++		/* The current is only right if this matches the board */
++		if (!fg_mem_read(fg, EXTERNAL_SENSE_SELECT, EXTERNAL_SENSE_OFF,
++				 data, 1))
++			dev_info(fg->dev, "read only, sense setting %02x\n",
++				 data[0]);
++		return 0;
++	}
++
+ 	if (fg->has_thermal_coeff) {
+ 		rc = fg_mem_write(fg, THERMAL_COEFF_ADDR, THERMAL_COEFF_OFF,
+ 				  fg->thermal_coeff, THERMAL_COEFF_N_BYTES);
+@@ -637,6 +650,8 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
+ 			       time_before(jiffies, deadline))
+ 				usleep_range(1000, 2000);
+ 			if (!fg_mem_available(fg)) {
++				fg_masked_write(fg, fg->mem_base + MEM_INTF_CFG,
++						RIF_MEM_ACCESS_REQ, 0);
+ 				mutex_unlock(&fg->lock);
+ 				return 0;
+ 			}

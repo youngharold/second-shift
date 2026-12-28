@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: davigamer987 <davimarchesiprimo@gmail.com>
+Date: Sat, 5 Dec 2026 12:24:07 +0100
+Subject: [PATCH 13/23] power: supply: qcom-pmi8994-fg: Bias the battery
+ thermistor like vendor
+
+Force RBIAS on and sense the battery temperature while charging as well
+as always (BATT_TEMP_CNTRL 0x16, as the vendor driver sets it).
+
+Assisted-by: LLM
+---
+ drivers/power/supply/qcom-pmi8994-fg.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/qcom-pmi8994-fg.c b/drivers/power/supply/qcom-pmi8994-fg.c
+index c20506435..ed7465cbc 100644
+--- a/drivers/power/supply/qcom-pmi8994-fg.c
++++ b/drivers/power/supply/qcom-pmi8994-fg.c
+@@ -78,6 +78,8 @@
+ #define BATT_TEMP_CNTRL_OFF		3
+ #define BATT_TEMP_CNTRL_MASK		0x17
+ #define TEMP_SENSE_ALWAYS_BIT		BIT(1)
++#define TEMP_SENSE_CHARGE_BIT		BIT(2)
++#define FORCE_RBIAS_ON_BIT		BIT(4)
+ #define PATCH_NEG_CURRENT_BIT		BIT(3)
+ #define BATT_IDED			BIT(3)
+ #define FG_PROFILE_LEN			128
+@@ -604,7 +606,9 @@ static int fg_apply_board_settings(struct pmi8994_fg *fg)
+ 	}
+ 
+ 	rc = fg_mem_masked_write(fg, EXTERNAL_SENSE_SELECT, BATT_TEMP_CNTRL_OFF,
+-				 BATT_TEMP_CNTRL_MASK, TEMP_SENSE_ALWAYS_BIT);
++				 BATT_TEMP_CNTRL_MASK,
++				 FORCE_RBIAS_ON_BIT | TEMP_SENSE_ALWAYS_BIT |
++				 TEMP_SENSE_CHARGE_BIT);
+ 	if (rc)
+ 		return rc;
+ 

@@ -1,0 +1,22 @@
+#!/bin/sh
+# power [SECONDS]   what the phone is using: speed, supply voltage, heat, battery
+s=${1:-0}
+b=/sys/class/power_supply/battery
+f=/sys/devices/system/cpu/cpu0/cpufreq
+[ -r $f/scaling_cur_freq ] && echo "speed set:    $(($(cat $f/scaling_cur_freq) / 1000)) MHz ($(cat $f/scaling_governor))"
+for r in /sys/class/regulator/*; do
+    [ "$(cat $r/name 2>/dev/null)" = s8 ] && echo "core supply:  $(($(cat $r/microvolts) / 1000)) mV"
+done
+for z in /sys/class/thermal/thermal_zone*; do
+    t=$(cat $z/temp 2>/dev/null) || continue
+    echo "heat $(cat $z/type): $((t / 1000)).$((t % 1000 / 100)) C"
+done
+[ -d "$b" ] || exit 0
+n=0; ua=0; uv=0
+while :; do
+    a=$(cat $b/current_now) && v=$(cat $b/voltage_now) || exit 1
+    ua=$((ua + a)); uv=$((uv + v)); n=$((n + 1))
+    [ $n -gt $s ] && break
+    sleep 1
+done
+echo "battery:      $(cat $b/capacity) %, $((uv / n / 1000)) mV, $((ua / n / 1000)) mA, heat $(cat $b/temp) (tenths of C), $n readings"

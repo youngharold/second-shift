@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: davigamer987 <davimarchesiprimo@gmail.com>
+Date: Sat, 14 Nov 2026 11:27:06 +0100
+Subject: [PATCH 22/23] arm64: dts: qcom: msm8994: Fix the version of the BLSP
+ BAMs
+
+The two BLSP BAMs have the register layout of BAM v1.4: the revision
+register is at 0x4, the pipes start at 0x1000 and the 0x19000 bytes of
+the block hold exactly the 24 pipes of that layout. Described as v1.7,
+the driver programs the pipes and their interrupt mask at offsets that
+do not exist, no transfer ever completes and no interrupt is raised:
+a UART that uses DMA sends nothing.
+
+Assisted-by: LLM
+
+[Fitted to Linux 7.4]
+---
+ arch/arm64/boot/dts/qcom/msm8994.dtsi | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994.dtsi b/arch/arm64/boot/dts/qcom/msm8994.dtsi
+index c4a691739..25471e14c 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8994.dtsi
+@@ -539,7 +539,7 @@ sdhc2: mmc@f98a4900 {
+ 		};
+ 
+ 		blsp1_dma: dma-controller@f9904000 {
+-			compatible = "qcom,bam-v1.7.0";
++			compatible = "qcom,bam-v1.4.0";
+ 			reg = <0xf9904000 0x19000>;
+ 			interrupts = <GIC_SPI 238 IRQ_TYPE_LEVEL_HIGH>;
+ 			clocks = <&gcc GCC_BLSP1_AHB_CLK>;
+@@ -674,7 +674,7 @@ blsp1_i2c6: i2c@f9928000 {
+ 		};
+ 
+ 		blsp2_dma: dma-controller@f9944000 {
+-			compatible = "qcom,bam-v1.7.0";
++			compatible = "qcom,bam-v1.4.0";
+ 			reg = <0xf9944000 0x19000>;
+ 			interrupts = <GIC_SPI 239 IRQ_TYPE_LEVEL_HIGH>;
+ 			clocks = <&gcc GCC_BLSP2_AHB_CLK>;

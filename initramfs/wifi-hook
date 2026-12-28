@@ -1,0 +1,22 @@
+#!/bin/sh
+# Called by wifi when the link comes up or goes down
+case "$1" in
+up)
+    [ -s /tmp/udhcpc.pid ] && kill "$(cat /tmp/udhcpc.pid)" 2>/dev/null
+    udhcpc -i wlan0 -p /tmp/udhcpc.pid -s /bin/wifi-hook -t 5 -T 2 -A 10 -x hostname:second-shift >/dev/null 2>&1 &
+    ;;
+down)
+    [ -s /tmp/udhcpc.pid ] && kill "$(cat /tmp/udhcpc.pid)" 2>/dev/null
+    ip addr flush dev wlan0
+    ;;
+bound|renew)
+    ip addr flush dev "$interface"
+    ip addr add "$ip/${mask:-24}" dev "$interface"
+    for r in $router; do ip route replace default via "$r" dev "$interface"; break; done
+    for d in $dns; do echo "nameserver $d"; done >/tmp/resolv.new && mv /tmp/resolv.new /tmp/resolv.conf
+    ;;
+deconfig)
+    ip link set "$interface" up
+    ip addr flush dev "$interface"
+    ;;
+esac

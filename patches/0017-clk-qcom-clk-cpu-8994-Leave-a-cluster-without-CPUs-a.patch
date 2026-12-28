@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:47:03 -0600
+Subject: [PATCH 17/23] clk: qcom: clk-cpu-8994: Leave a cluster without CPUs
+ alone
+
+When a board marks the CPUs of a cluster as unusable, nothing has powered
+that cluster. Do not touch its registers.
+---
+ drivers/clk/qcom/clk-cpu-8994.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/clk/qcom/clk-cpu-8994.c b/drivers/clk/qcom/clk-cpu-8994.c
+index 917f24c80..45892e950 100644
+--- a/drivers/clk/qcom/clk-cpu-8994.c
++++ b/drivers/clk/qcom/clk-cpu-8994.c
+@@ -445,6 +445,16 @@ static int cpu_8994_probe(struct platform_device *pdev)
+ 		if (!c)
+ 			return -ENOMEM;
+ 
++		/*
++		 * A cluster without usable CPUs may have no power. Reading its
++		 * registers would then hang the system.
++		 */
++		cpu_8994_get_cpus(dev, i, &c->cpus);
++		if (cpumask_empty(&c->cpus)) {
++			data->hws[i] = ERR_PTR(-ENOENT);
++			continue;
++		}
++
+ 		base = devm_platform_ioremap_resource(pdev, i);
+ 		if (IS_ERR(base))
+ 			return PTR_ERR(base);
+@@ -475,7 +485,6 @@ static int cpu_8994_probe(struct platform_device *pdev)
+ 			return dev_err_probe(dev, n, "%s is not on a PLL\n",
+ 					     cpu_8994_names[i]);
+ 		regmap_read(c->pll, PLL_USER_CTL(n), &c->user_ctl);
+-		cpu_8994_get_cpus(dev, i, &c->cpus);
+ 
+ 		c->hw.init = &init;
+ 		ret = devm_clk_hw_register(dev, &c->hw);
