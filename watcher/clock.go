@@ -10,14 +10,21 @@ import (
 	"time"
 )
 
-// Nothing built with this program ran before this day.
-var notBefore = time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+// This program did not run before the first day, and nobody should still use
+// it unchanged after the second.
+var (
+	notBefore = time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	notAfter  = time.Date(2035, 1, 1, 0, 0, 0, 0, time.UTC)
+)
 
 const ntpEpoch = 2208988800 // seconds from 1900 to 1970
 
 // askTime returns how far the clock is behind one server.
 func askTime(ctx context.Context, server string) (time.Duration, error) {
-	conn, err := (&net.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, "udp", net.JoinHostPort(server, "123"))
+	if _, _, err := net.SplitHostPort(server); err != nil {
+		server = net.JoinHostPort(server, "123")
+	}
+	conn, err := (&net.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, "udp", server)
 	if err != nil {
 		return 0, err
 	}
@@ -44,8 +51,8 @@ func askTime(ctx context.Context, server string) (time.Duration, error) {
 		secs += 1 << 32
 	}
 	there := time.Unix(secs, int64(uint64(frac)*1e9>>32))
-	if there.Before(notBefore) {
-		return 0, errors.New("a time in the past")
+	if there.Before(notBefore) || there.After(notAfter) {
+		return 0, errors.New("a time that cannot be")
 	}
 	return there.Add(took / 2).Sub(sent.Add(took)), nil
 }
@@ -86,4 +93,34 @@ func clockError(ctx context.Context, servers []string) (time.Duration, error) {
 		return 0, errors.New("the time servers do not answer or do not agree")
 	}
 	return d, nil
+}
+
+// keepClock looks at the time servers now and then. A small error is corrected
+// at once. A large one means that the first time was wrong or that this one is,
+// so it takes two answers, some minutes apart, that say the same.
+func (b *Board) keepClock(ctx context.Context, servers []string) {
+	var before time.Duration
+	wait := 6 * time.Hour
+	for {
+		time.Sleep(wait)
+		wait = 6 * time.Hour
+		d, err := clockError(ctx, servers)
+		if err != nil {
+			before = 0
+			continue
+		}
+		switch {
+		case d.Abs() < time.Minute:
+			setClock(d)
+			before = 0
+		case before != 0 && (d-before).Abs() < 5*time.Second:
+			if setClock(d) == nil {
+				b.clockMoved(d)
+				b.say(true, "My clock was wrong by %s. It is right again.", span(d.Abs()))
+			}
+			before = 0
+		default:
+			before, wait = d, 5*time.Minute
+		}
+	}
 }

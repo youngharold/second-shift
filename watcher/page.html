@@ -29,7 +29,8 @@ h2 { font-size: 14px; font-weight: 600; color: var(--soft); padding: 10px 0 6px;
 <h1>{{.Title}}</h1>
 <p class="sum {{.State}}">{{.Summary}}</p>
 <p class="when">{{.At.Format "Monday, Jan 2, 3:04 PM"}}. Watching for {{.Up}}.</p>
-{{range .Groups}}<section><h2>{{.Name}}</h2>
+{{if .Notice}}<p class="when slow">{{.Notice}}</p>
+{{end}}{{range .Groups}}<section><h2>{{.Name}}</h2>
 {{range .Rows}}<div class="row"><span class="name">{{.Name}}</span><span class="val {{.State}}">{{if eq .State "ok"}}{{.MS}} ms{{else if eq .State "down"}}Problem{{else if eq .State "new"}}Waiting{{else}}Look{{end}}</span>
 {{if and (ne .State "ok") (ne .State "new")}}<span class="sub">{{.Text}}, for {{.Since}}</span>{{else if lt .Good 100.0}}{{if ne .State "new"}}<span class="sub">{{printf "%.1f" .Good}} % of the looks were good</span>{{end}}{{end}}</div>
 {{end}}</section>{{end}}

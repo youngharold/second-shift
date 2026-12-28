@@ -1,11 +1,13 @@
 # Plan
-One step at a time. Each step ends with a measurement.
+One step at a time. Each step ends with a measurement, see [results](results.md).
 
-1. **Start.** Done on December 28, 2026, see [results](results.md). Still open: measure power.
-2. **Four cores.** All four small cores run. Next: heat sensors with a safe limit, then speed control.
-3. **Battery.** Read the level, voltage and heat first. Change nothing about charging until the readings are proven right. Then a charge limit, because the battery is old and always plugged in.
-4. **The job.** An outside watcher: it checks other computers and websites, shows the result on its screen and sends a message when one goes quiet. It holds no logins to the machines it watches.
-5. **Later.** A board for community messages that need an answer, and tests of real web pages on slow hardware.
+1. **Start.** Done.
+2. **Four cores, heat sensors, speed control.** Done.
+3. **Battery.** Reading works. Charging is still left to what the phone's start code has set up. A charge limit comes later, because the battery is old and always plugged in.
+4. **Wi-Fi and the job.** Done: the phone watches machines and websites.
+5. **Power.** Measure it on battery. Then switch off clocks and power domains that nobody uses, let idle cores sleep deeper, and measure again.
+6. **Staying.** Start by itself from the phone's storage, so that it survives a restart without a computer.
+7. **Later.** A board for community messages that need an answer, and tests of real web pages on slow hardware.
 
 ## Rules for the hardware
 - Voltages come from the phone's own original files, never from a similar phone.

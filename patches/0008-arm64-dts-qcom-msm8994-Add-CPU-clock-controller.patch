@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: davigamer987 <davimarchesiprimo@gmail.com>
 Date: Fri, 13 Nov 2026 07:06:24 +0100
-Subject: [PATCH 08/24] arm64: dts: qcom: msm8994: Add CPU clock controller
+Subject: [PATCH 08/25] arm64: dts: qcom: msm8994: Add CPU clock controller
 
 Describe the CPU clock controller and clock the CPUs from it. Boards
 still need operating points and CPU supplies before cpufreq can use

@@ -2,7 +2,7 @@
 
 // watcher looks after websites and machines from a place outside of them.
 //
-//	watcher -config FILE [-screen /dev/tty1] [-notify FILE] [-set-clock]
+//	watcher -config FILE [-screen /dev/tty1] [-notify FILE] [-set-clock] [-dir FOLDER]
 //	watcher -config FILE -once      look at everything once and print it
 //
 // It takes no orders over the network. Its page is read only and answers
@@ -16,7 +16,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"math/rand/v2"
 	"net"
 	"os"
 	"sync"
@@ -30,6 +29,7 @@ type Config struct {
 	Zone     string   `json:"zone"`   // time zone for people, such as Europe/Berlin
 	Listen   string   `json:"listen"` // address of the status page, empty for none
 	Anchors  []string `json:"anchors"`
+	Names    []string `json:"names"` // well-known names, to see whether the name server works
 	NTP      []string `json:"ntp"`
 	CertDays int      `json:"cert_days"`
 	Checks   []Check  `json:"checks"`
@@ -43,14 +43,15 @@ func readConfig(file string) (*Config, error) {
 	defer f.Close()
 	c := &Config{Title: "Watcher", Zone: "UTC", CertDays: 10,
 		Anchors: []string{"1.1.1.1:443", "8.8.8.8:443", "9.9.9.9:443"},
+		Names:   []string{"cloudflare.com", "google.com"},
 		NTP:     []string{"time.cloudflare.com", "time.google.com", "pool.ntp.org"}}
 	d := json.NewDecoder(f)
 	d.DisallowUnknownFields()
 	if err := d.Decode(c); err != nil {
 		return nil, err
 	}
-	if len(c.Checks) == 0 || len(c.Anchors) == 0 {
-		return nil, fmt.Errorf("no checks or no anchors")
+	if len(c.Checks) == 0 || len(c.Anchors) == 0 || len(c.Names) == 0 {
+		return nil, fmt.Errorf("no checks, anchors or names")
 	}
 	for i := range c.Checks {
 		k := &c.Checks[i]
@@ -76,53 +77,13 @@ func readConfig(file string) (*Config, error) {
 	return c, nil
 }
 
-// online is true when at least one well-known address answers.
-func online(ctx context.Context, anchors []string) bool {
-	ctx, stop := context.WithTimeout(ctx, hostTimeout)
-	defer stop()
-	got := make(chan bool, len(anchors))
-	for _, a := range anchors {
-		go func() { got <- lookPort(ctx, a, true).Problem == "" }()
-	}
-	for range anchors {
-		if <-got {
-			return true
-		}
-	}
-	return false
-}
-
-func watch(ctx context.Context, b *Board, it *Item, anchors []string, slots chan struct{}) {
-	wait := time.Duration(rand.Int64N(int64(min(it.Every, 20)))+1) * time.Second
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-		}
-		if b.isOffline() {
-			wait = 10 * time.Second
-			continue
-		}
-		slots <- struct{}{}
-		r := look(ctx, &it.Check)
-		<-slots
-		// A failure only counts when our own connection is fine
-		if !r.OK && !online(ctx, anchors) {
-			b.setOnline(false)
-			wait = 10 * time.Second
-			continue
-		}
-		wait = b.note(it, r)
-	}
-}
-
 func main() {
 	log.SetFlags(0)
 	file := flag.String("config", "", "configuration file")
 	screen := flag.String("screen", "", "text screen to show the board on")
 	notify := flag.String("notify", "", "file with the web address for messages")
 	clock := flag.Bool("set-clock", false, "set the system clock from time servers")
+	dir := flag.String("dir", "", "folder for the small notes that the rest of the phone reads")
 	once := flag.Bool("once", false, "look at everything once and print it")
 	flag.Parse()
 	conf, err := readConfig(*file)
@@ -140,54 +101,24 @@ func main() {
 		lookOnce(ctx, conf)
 		return
 	}
-	for !online(ctx, conf.Anchors) {
-		log.Print("waiting for a connection")
-		time.Sleep(5 * time.Second)
-	}
-	if *clock {
-		// Certificates cannot be checked with a wrong clock, so this comes first
-		for {
-			d, err := clockError(ctx, conf.NTP)
-			if err == nil {
-				err = setClock(d)
-			}
-			if err == nil {
-				log.Printf("clock set, it was off by %v", d.Round(time.Millisecond))
-				break
-			}
-			log.Print("clock: ", err)
-			time.Sleep(10 * time.Second)
-		}
-		go func() {
-			for range time.Tick(6 * time.Hour) {
-				if d, err := clockError(ctx, conf.NTP); err == nil && d.Abs() < time.Minute {
-					setClock(d)
-				}
-			}
-		}()
-	}
-
 	tell := newTeller(*notify, conf.Title)
 	b := newBoard(conf.Title, conf.Checks, tell.add, time.Now)
-	go tell.run(ctx)
-	slots := make(chan struct{}, 4)
-	for _, it := range b.items {
-		go watch(ctx, b, it, conf.Anchors, slots)
-	}
-	go func() {
-		for ; ; time.Sleep(20 * time.Second) {
-			// Two misses, so that a single lost packet is not an outage
-			ok := online(ctx, conf.Anchors)
-			if !ok {
-				time.Sleep(3 * time.Second)
-				ok = online(ctx, conf.Anchors)
-			}
-			b.setOnline(ok)
+	b.notice = tell.trouble
+	var s sensors
+	go s.run()
+	b.facts = s.facts
+	if *dir != "" {
+		if err := os.MkdirAll(*dir, 0o755); err != nil {
+			log.Fatal(err)
 		}
-	}()
+	}
+	w := &Watcher{Board: b, conf: conf, tell: tell, dir: *dir, slots: make(chan struct{}, 4)}
+	// People can see the board from the first moment on
 	if *screen != "" {
 		go b.showOn(*screen)
 	}
+	go w.goodbye(ctx)
+	go w.start(ctx, *clock)
 	if conf.Listen == "" {
 		select {}
 	}

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: youngharold <youngharold@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 01:09:18 -0600
-Subject: [PATCH 23/24] power: supply: qcom-pmi8994-fg: Do not register a
+Subject: [PATCH 23/25] power: supply: qcom-pmi8994-fg: Do not register a
  thermal zone
 
 The gauge can take more than a second to open its memory for a reading. As a

@@ -1,0 +1,40 @@
+#!/bin/sh
+# battery-test [now]   measure what the phone really uses, from its battery
+#
+# On the cable the battery is at rest and shows nothing, so this waits until
+# the cable is out, measures for three minutes and keeps the result in
+# /tmp/battery-test.txt. "now" does not wait.
+b=/sys/class/power_supply/battery; f=/sys/devices/system/cpu/cpu0/cpufreq; out=/tmp/battery-test.txt
+[ "$1" = now ] || while grep -q configured /sys/class/udc/*/state 2>/dev/null; do sleep 2; done
+trap 'rm -f /tmp/busy; echo schedutil >$f/scaling_governor' EXIT
+trap 'exit 1' INT TERM HUP
+[ -s /tmp/data ] || dd if=/dev/urandom of=/tmp/data bs=1M count=16 2>/dev/null
+
+speed() { # speed auto|KHZ
+    if [ "$1" = auto ]; then echo schedutil >$f/scaling_governor
+    else echo userspace >$f/scaling_governor; echo "$1" >$f/scaling_setspeed; fi
+}
+measure() { # measure NAME CORES_AT_WORK SECONDS
+    rm -f /tmp/done.*; [ "$2" = 0 ] || touch /tmp/busy
+    for c in $(seq 1 "$2"); do (while [ -e /tmp/busy ]; do sha256sum /tmp/data >/dev/null; echo x >>/tmp/done.$c; done) & done
+    # The gauge needs a few seconds to follow
+    sleep 9; work0=$(cat /tmp/done.* 2>/dev/null | wc -l); t0=$(cut -d' ' -f1 /proc/uptime)
+    end=$(($(cut -d. -f1 /proc/uptime) + $3))
+    while [ "$(cut -d. -f1 /proc/uptime)" -lt $end ]; do echo "$(cat $b/current_now) $(cat $b/voltage_now)"; sleep 1; done >/tmp/samples
+    t1=$(cut -d' ' -f1 /proc/uptime); work=$(($(cat /tmp/done.* 2>/dev/null | wc -l) - work0)); rm -f /tmp/busy
+    awk -v name="$1" -v work="$work" -v t="$(echo "$t0 $t1" | awk '{print $2-$1}')" -v mhz="$(($(cat $f/scaling_cur_freq) / 1000))" '
+        NF==2 { p=-$1*$2/1e9; s+=p; n++; if (n==1||p<lo) lo=p; if (n==1||p>hi) hi=p }
+        END { if (!n) { print name ": no reading"; exit }
+            m=s/n; printf "%-34s %6.0f mW (%.0f to %.0f, %d readings) at %d MHz", name, m, lo, hi, n, mhz
+            if (work) printf ", %.0f MB hashed per second", work*16/t
+            if (work && m>50) printf ", %.1f MB per joule", work*16/t/(m/1000)
+            printf "\n" }' /tmp/samples | tee -a $out
+    wait
+}
+{ echo "battery $(cat $b/capacity) %, $(($(cat $b/temp) / 10)) C, cable: $(cat /sys/class/udc/*/state | head -1), Wi-Fi: $(ip -4 -o addr show wlan0 2>/dev/null | grep -c inet), screen: $([ -d /sys/module/panel_samsung_s6e3ha3_angler ] && echo started || echo off)"; } | tee $out
+speed 768000;  measure "idle, fixed speed (before)" 0 24
+speed auto;    measure "idle, own choice (now)" 0 24
+speed 768000;  measure "four cores busy, 768 MHz (before)" 4 16
+speed 384000;  measure "four cores busy, 384 MHz" 4 16
+speed 1555200; measure "four cores busy, 1555 MHz" 4 16
+echo "finished" | tee -a $out

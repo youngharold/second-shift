@@ -3,8 +3,10 @@
  * caretaker   the first program on the phone (PID 1)
  *
  * It starts everything else and starts it again when it ends. It looks after
- * the battery, and it feeds the hardware watchdog: when the kernel or this
- * program hangs, the phone restarts by itself within half a minute.
+ * the battery, and it feeds two watchdogs: when the kernel or this program
+ * hangs, the phone restarts by itself within half a minute. The one in the
+ * hardware catches a kernel that spins. Its counter stands still while all
+ * cores sleep, so the kernel's own one is there for everything quiet.
  *
  * Rules, all of them checked here and nowhere else:
  *  - battery at 48 degrees or more, twice in a row: back to Android, which
@@ -68,11 +70,40 @@ static void say(const char *fmt, ...)
 	}
 }
 
+static int dog[2] = { -1, -1 };
+
+static void feed(void)
+{
+	/* To test the watchdogs: touch /tmp/no-food0 or /tmp/no-food1 */
+	for (int i = 0; i < 2; i++) {
+		char stop[] = "/tmp/no-food0";
+
+		stop[12] += i;
+		if (dog[i] >= 0 && access(stop, F_OK) && write(dog[i], "k", 1) != 1)
+			say("watchdog %d does not eat: %s", i, strerror(errno));
+	}
+}
+
 static void leave(int how, const char *why)
 {
-	say("%s, %s", why, how == RB_POWER_OFF ? "switching off" : "back to Android");
+	const char *what = how == RB_POWER_OFF ? "switching off" : "back to Android";
+	char s[120];
+	int f, n;
+
+	say("%s, %s", why, what);
 	if (testing)
 		exit(how == RB_POWER_OFF ? 11 : 10);
+	/* The watcher gets some seconds to send a last message */
+	f = open("/tmp/watch/leaving", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (f >= 0) {
+		n = snprintf(s, sizeof(s), "%s, %s", why, what);
+		n = write(f, s, n);
+		close(f);
+		for (int i = 0; i < 14 && access("/tmp/watch/said-goodbye", F_OK); i++) {
+			feed();
+			sleep(1);
+		}
+	}
 	usleep(200000);
 	reboot(how);
 }
@@ -121,6 +152,8 @@ static struct service {
 	{ "/bin/setup", 0, 0, 0 },
 	{ "/bin/usb-shell", 1, 0, 0 },
 	{ "/bin/status-screen", 1, 0, 0 },
+	{ "/bin/job-wifi", 1, 0, 0 },		/* these two wait for go-to-work */
+	{ "/bin/job-watch", 1, 0, 0 },
 };
 #define N_SERVICES (int)(sizeof(services) / sizeof(services[0]))
 
@@ -139,7 +172,7 @@ static pid_t launch(const char *path)
 int main(int argc, char **argv)
 {
 	const char *battery = "/sys/class/power_supply/battery", *stay = "/tmp/stay";
-	int pipefd[2], dog = -1, hot = 0, empty = 0, every = READ_EVERY, speed = 1;
+	int pipefd[2], hot = 0, empty = 0, every = READ_EVERY, speed = 1;
 	long start, last;
 	pid_t reader_pid = 0;
 
@@ -160,12 +193,22 @@ int main(int argc, char **argv)
 	}
 	start = last = now();
 	if (!testing) {
-		int t = 30;
+		int f = open("/sys/module/angler_safe_start/parameters/started", O_WRONLY | O_CLOEXEC);
 
-		dog = open("/dev/watchdog", O_WRONLY | O_CLOEXEC);
-		if (dog >= 0)
-			ioctl(dog, WDIOC_SETTIMEOUT, &t);
-		say(dog >= 0 ? "watchdog on, %d s" : "no watchdog", t);
+		for (int i = 0, t; i < 2; i++) {
+			char name[] = "/dev/watchdog0";
+
+			name[13] += i;
+			dog[i] = open(name, O_WRONLY | O_CLOEXEC);
+			t = 30;
+			if (dog[i] >= 0 && !ioctl(dog[i], WDIOC_SETTIMEOUT, &t))
+				say("watchdog %d on, %d s", i, t);
+			else
+				say("no watchdog %d", i);
+		}
+		/* The kernel gave us a minute to get here */
+		if (f >= 0 && write(f, "1", 1) == 1)
+			say("started");
 	}
 	for (;;) {
 		struct pollfd p = { pipefd[0], POLLIN, 0 };
@@ -173,9 +216,7 @@ int main(int argc, char **argv)
 		long t;
 		pid_t gone;
 
-		/* To test the watchdog: touch /tmp/no-food */
-		if (dog >= 0 && access("/tmp/no-food", F_OK) && write(dog, "k", 1) != 1)
-			say("the watchdog does not eat: %s", strerror(errno));
+		feed();
 		if (reader_pid <= 0) {
 			reader_pid = fork();
 			if (!reader_pid) {
@@ -213,6 +254,9 @@ int main(int argc, char **argv)
 				reader_pid = 0;
 			for (int i = 0; i < N_SERVICES; i++)
 				if (services[i].pid == gone) {
+					/* What it had started goes with it */
+					if (services[i].forever)
+						kill(-gone, SIGKILL);
 					services[i].pid = services[i].forever ? 0 : -1;
 					services[i].again = now() + 1;
 				}

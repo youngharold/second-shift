@@ -1,33 +1,38 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: youngharold <youngharold@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 01:28:02 -0600
-Subject: [PATCH 24/24] power: supply: qcom-pmi8994-fg: Do not report old
+Subject: [PATCH 24/25] power: supply: qcom-pmi8994-fg: Do not report old
  readings for ever
 
 ---
- drivers/power/supply/qcom-pmi8994-fg.c | 5 +++++
- 1 file changed, 5 insertions(+)
+ drivers/power/supply/qcom-pmi8994-fg.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/qcom-pmi8994-fg.c b/drivers/power/supply/qcom-pmi8994-fg.c
-index 25ddf0b61..0aac4262c 100644
+index 25ddf0b61..6a14b52e2 100644
 --- a/drivers/power/supply/qcom-pmi8994-fg.c
 +++ b/drivers/power/supply/qcom-pmi8994-fg.c
 @@ -96,6 +96,7 @@
  #define FIRST_EST_TIMEOUT_MS		2000
  #define BATT_ID_TIMEOUT_MS		250
  #define TELEM_CACHE_MS			1000
-+#define TELEM_MAX_AGE_MS	60000
++#define TELEM_MAX_AGE_MS	10000
  #define MAX_SOC_TRIES			5
  
  static const u8 bias_ua[] = {
-@@ -653,6 +654,10 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
- 				fg_masked_write(fg, fg->mem_base + MEM_INTF_CFG,
- 						RIF_MEM_ACCESS_REQ, 0);
- 				mutex_unlock(&fg->lock);
-+				/* Old numbers must not look like new ones for ever */
-+				if (time_after(jiffies, fg->telem_jiffies +
-+					       msecs_to_jiffies(TELEM_MAX_AGE_MS)))
-+					return -ENODATA;
- 				return 0;
- 			}
- 		}
+@@ -638,8 +639,13 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
+ 			fg->telem_jiffies + msecs_to_jiffies(TELEM_CACHE_MS)))
+ 		return 0;
+ 
+-	/* Keep the last sample if MEMIF is not already open. */
+-	if (fg->telem_valid) {
++	/*
++	 * Keep the last sample if MEMIF is not already open, but only for some
++	 * seconds. Old numbers must not look like new ones for ever.
++	 */
++	if (fg->telem_valid &&
++	    time_before(jiffies, fg->telem_jiffies +
++				 msecs_to_jiffies(TELEM_MAX_AGE_MS))) {
+ 		unsigned long deadline = jiffies + msecs_to_jiffies(50);
+ 
+ 		mutex_lock(&fg->lock);

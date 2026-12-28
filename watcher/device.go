@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 // Fact is one line about the watcher's own machine.
@@ -50,4 +52,32 @@ func facts() []Fact {
 		f = append(f, Fact{"Battery", t})
 	}
 	return f
+}
+
+// sensors reads the facts in the background. A sensor that hangs must not hang
+// the watching, so everybody else only ever gets the last known facts.
+type sensors struct {
+	last atomic.Pointer[reading]
+}
+
+type reading struct {
+	at    time.Time // monotonic, a change of the clock does not matter
+	facts []Fact
+}
+
+func (s *sensors) run() {
+	for ; ; time.Sleep(10 * time.Second) {
+		s.last.Store(&reading{time.Now(), facts()})
+	}
+}
+
+func (s *sensors) facts() []Fact {
+	r := s.last.Load()
+	if r == nil {
+		return nil
+	}
+	if time.Since(r.at) > time.Minute {
+		return []Fact{{"Sensors", "do not answer"}}
+	}
+	return r.facts
 }

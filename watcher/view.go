@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -40,16 +43,18 @@ type View struct {
 	Summary string    `json:"summary"`
 	At      time.Time `json:"at"`
 	Up      string    `json:"up"`
+	Notice  string    `json:"notice"`
 	Groups  []Group   `json:"groups"`
 	Events  []Event   `json:"events"`
 	Device  []Fact    `json:"device"`
 }
 
 func (b *Board) view() View {
+	device, notice := b.facts(), b.notice() // before the lock, they may take a moment
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
-	v := View{Title: b.title, At: now, Up: span(now.Sub(b.started)), State: "ok", Device: facts()}
+	v := View{Title: b.title, At: now, Up: span(now.Sub(b.started)), State: "ok", Events: []Event{}, Device: device, Notice: notice}
 	down, slow, fresh := 0, 0, 0
 	at := map[string]int{}
 	for _, it := range b.items {
@@ -61,11 +66,14 @@ func (b *Board) view() View {
 		case !it.Seen:
 			r.State, r.Text = "new", "not looked at yet"
 			fresh++
+		case it.forgotten():
+			r.State, r.Text = "down", "I have stopped looking at this"
+			down++
 		case it.Down:
 			r.State, r.Text = "down", it.Problem
 			down++
 		case it.fails > 0:
-			r.State, r.Text = "slow", "looking again: "+it.Problem
+			r.State, r.Text, r.Since = "slow", "looking again: "+it.Problem, span(now.Sub(it.firstFail))
 			slow++
 		case it.Slow:
 			r.State, r.Text = "slow", "works, but slowly"
@@ -83,8 +91,12 @@ func (b *Board) view() View {
 		v.Groups[i].Rows = append(v.Groups[i].Rows, r)
 	}
 	switch {
+	case b.stage != "":
+		v.State, v.Summary = "new", b.stage
 	case !b.offline.IsZero():
-		v.State, v.Summary = "down", "I have no connection since "+b.offline.Format("3:04 PM")
+		v.State, v.Summary = "down", "No internet since "+b.offline.Format("3:04 PM")
+	case !b.noNames.IsZero():
+		v.State, v.Summary = "down", "No name server since "+b.noNames.Format("3:04 PM")
 	case down == 1:
 		v.State, v.Summary = "down", "1 of "+fmt.Sprint(len(b.items))+" has a problem"
 	case down > 1:
@@ -129,6 +141,12 @@ func (b *Board) serve(addr string) error {
 				http.Error(w, "home network only", http.StatusForbidden)
 				return
 			}
+			// A web page elsewhere could point its own name at this phone and
+			// let a browser at home read the answer
+			if !ownName(r.Host) {
+				http.Error(w, "ask for me by my address", http.StatusForbidden)
+				return
+			}
 			h := w.Header()
 			h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 			h.Set("X-Content-Type-Options", "nosniff")
@@ -136,7 +154,47 @@ func (b *Board) serve(addr string) error {
 			mux.ServeHTTP(w, r)
 		}),
 	}
-	return s.ListenAndServe()
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return s.Serve(&fewAtOnce{l, make(chan struct{}, 32)})
+}
+
+func ownName(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	return net.ParseIP(host) != nil || !strings.Contains(host, ".") ||
+		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".lan") || strings.HasSuffix(host, ".home.arpa")
+}
+
+// fewAtOnce keeps somebody at home from using up all connections, which the
+// watching needs too.
+type fewAtOnce struct {
+	net.Listener
+	slots chan struct{}
+}
+
+type slotConn struct {
+	net.Conn
+	free func()
+}
+
+func (l *fewAtOnce) Accept() (net.Conn, error) {
+	l.slots <- struct{}{}
+	c, err := l.Listener.Accept()
+	if err != nil {
+		<-l.slots
+		return nil, err
+	}
+	return &slotConn{c, sync.OnceFunc(func() { <-l.slots })}, nil
+}
+
+func (c *slotConn) Close() error {
+	c.free()
+	return c.Conn.Close()
 }
 
 /* ---------- the phone's own screen ---------- */
@@ -199,14 +257,37 @@ func drawText(v View, cols, rows int) string {
 	return "\x1b[2J\x1b[H\x1b[?25l" + strings.Repeat("\n", shift) + strings.Join(l, "\r\n")
 }
 
+// showOn keeps the board on the phone's own screen: as a picture when the
+// screen is the one it was made for, as text otherwise. The picture is drawn
+// again every minute, and at once when something changes.
 func (b *Board) showOn(dev string) {
-	for ; ; time.Sleep(10 * time.Second) {
+	var p *panel
+	last := ""
+	for ; ; time.Sleep(5 * time.Second) {
+		v := b.view()
+		if p == nil {
+			p, _ = openPanel("/dev/fb0", dev)
+		}
+		if p != nil {
+			now := v.At.Format("15:04") + v.State + v.Summary + v.Notice
+			if now == last {
+				continue
+			}
+			if err := p.show(v); err != nil {
+				log.Print("screen: ", err)
+				p.close()
+				p, last = nil, ""
+				continue
+			}
+			last = now
+			continue
+		}
 		f, err := os.OpenFile(dev, os.O_WRONLY, 0)
 		if err != nil {
 			continue
 		}
 		cols, rows := screenSize(f)
-		f.WriteString(drawText(b.view(), cols, rows))
+		f.WriteString(drawText(v, cols, rows))
 		f.Close()
 	}
 }

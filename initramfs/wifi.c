@@ -853,11 +853,45 @@ static void leave(void)
 	ask(&m, NULL);
 }
 
-static int join(const struct ap *a, const char *name, const char *prog)
+static int failures(const u8 *mac)
+{
+	for (int i = 0; i < MAX_AP; i++)
+		if (failed[i].count && !memcmp(failed[i].mac, mac, 6))
+			return failed[i].count;
+	return 0;
+}
+
+static void let_down(const u8 *mac)
+{
+	int i, least = 0;
+
+	for (i = 0; i < MAX_AP; i++) {
+		if (failed[i].count && !memcmp(failed[i].mac, mac, 6)) {
+			failed[i].count++;
+			return;
+		}
+		if (failed[i].count < failed[least].count)
+			least = i;
+	}
+	memcpy(failed[least].mac, mac, 6);
+	failed[least].count = 1;
+}
+
+/* A good connection for ten minutes: old failures of this one no longer count,
+ * and those of the others count half.
+ */
+static void worked(const u8 *mac)
+{
+	for (int i = 0; i < MAX_AP; i++)
+		failed[i].count = memcmp(failed[i].mac, mac, 6) ? failed[i].count / 2 : 0;
+}
+
+static int join(const struct ap *a, const char *name, const char *prog, const char *note)
 {
 	static u8 buf[16384] __attribute__((aligned(8)));
 	u32 v = NL80211_WPA_VERSION_2, suite = SUITE_CCMP, akm = SUITE_PSK;
 	int r, len, up = 0, connected = 0;
+	u64 since = 0;	/* when it came up, until that has been noted as a success */
 	u64 end = now_ms() + 15000;
 	const u8 *d;
 	struct msg m;
@@ -905,11 +939,23 @@ static int join(const struct ap *a, const char *name, const char *prog)
 		if (n < 0 && errno != EINTR)
 			die("poll");
 		if (n <= 0) {
-			if (!up || alive(name))
+			if (!up)
 				continue;
-			say("the link is gone");
-			r = -ENOLINK;
-			break;
+			if (!alive(name)) {
+				say("the link is gone");
+				r = -ENOLINK;
+				break;
+			}
+			/* Somebody who uses the network says that nothing comes through */
+			if (note && !unlink(note)) {
+				say("no data comes through, joining again");
+				r = -ENODATA;
+				break;
+			}
+			if (since && now_ms() - since > 600000) {
+				since = 0;
+				worked(a->mac);
+			}
 		}
 		if (p[1].revents) {
 			struct sockaddr_ll from;
@@ -922,6 +968,9 @@ static int join(const struct ap *a, const char *name, const char *prog)
 					break;
 				if (r == 1 && !up) {
 					up = 1;
+					since = now_ms();
+					if (note)
+						unlink(note);	/* an old one */
 					say("joined, signal %d dBm at the scan", a->dbm);
 					hook(prog, "up");
 				}
@@ -960,31 +1009,9 @@ static int join(const struct ap *a, const char *name, const char *prog)
 	leave();
 	if (up)
 		hook(prog, "down");
+	if (r == -ENODATA || (up && since))	/* up, but not for long, or of no use */
+		let_down(a->mac);
 	return up ? 1 : r;
-}
-
-static int failures(const u8 *mac)
-{
-	for (int i = 0; i < MAX_AP; i++)
-		if (failed[i].count && !memcmp(failed[i].mac, mac, 6))
-			return failed[i].count;
-	return 0;
-}
-
-static void let_down(const u8 *mac)
-{
-	int i, least = 0;
-
-	for (i = 0; i < MAX_AP; i++) {
-		if (failed[i].count && !memcmp(failed[i].mac, mac, 6)) {
-			failed[i].count++;
-			return;
-		}
-		if (failed[i].count < failed[least].count)
-			least = i;
-	}
-	memcpy(failed[least].mac, mac, 6);
-	failed[least].count = 1;
 }
 
 static int read_key(const char *file)
@@ -1022,7 +1049,7 @@ int main(int argc, char **argv)
 	if (argc == 2 && !strcmp(argv[1], "selftest"))
 		return selftest();
 	if (argc < 3 || strlen(argv[1]) >= IFNAMSIZ) {
-		fprintf(stderr, "wifi IFACE KEYFILE [HOOK] | wifi IFACE scan [NAME] | wifi selftest\n");
+		fprintf(stderr, "wifi IFACE KEYFILE [HOOK [NOTE]] | wifi IFACE scan [NAME] | wifi selftest\n");
 		return 2;
 	}
 	ifindex = if_nametoindex(argv[1]);
@@ -1066,7 +1093,7 @@ int main(int argc, char **argv)
 			if (best < 0)
 				say("not found: %d access points in range, %d with this name but other security, "
 				    "%d with the name in other letters", n_all, n_unfit, n_like);
-			else if (join(&aps[best], argv[1], argc > 3 ? argv[3] : NULL) == 1)
+			else if (join(&aps[best], argv[1], argc > 3 ? argv[3] : NULL, argc > 4 ? argv[4] : NULL) == 1)
 				wait = 1;
 			else
 				let_down(aps[best].mac);

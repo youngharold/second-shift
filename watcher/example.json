@@ -1,0 +1,30 @@
+{
+  "title": "Second Shift",
+  "zone": "America/New_York",
+  "listen": ":80",
+  "checks": [
+    {
+      "group": "At home",
+      "name": "Router",
+      "host": "192.168.1.1:80"
+    },
+    {
+      "group": "At home",
+      "name": "Media server",
+      "tcp": "192.168.1.20:8096"
+    },
+    {
+      "group": "Websites",
+      "name": "example.com",
+      "url": "https://example.com/",
+      "contains": "Example Domain"
+    },
+    {
+      "group": "Websites",
+      "name": "example.org",
+      "url": "https://example.org/",
+      "slow_ms": 3000,
+      "every": 600
+    }
+  ]
+}

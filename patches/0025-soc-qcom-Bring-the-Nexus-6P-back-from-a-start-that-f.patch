@@ -1,0 +1,136 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 01:46:17 -0600
+Subject: [PATCH 25/25] soc: qcom: Bring the Nexus 6P back from a start that
+ failed
+
+---
+ drivers/soc/qcom/Kconfig             | 10 ++++
+ drivers/soc/qcom/Makefile            |  1 +
+ drivers/soc/qcom/angler-safe-start.c | 87 ++++++++++++++++++++++++++++
+ 3 files changed, 98 insertions(+)
+ create mode 100644 drivers/soc/qcom/angler-safe-start.c
+
+diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
+index e3d2a25d7..d483d481a 100644
+--- a/drivers/soc/qcom/Kconfig
++++ b/drivers/soc/qcom/Kconfig
+@@ -340,6 +340,16 @@ config QCOM_QMI_TMD
+ 	  TMD messaging and handles QMI communication with remote processors
+ 	  to exchange mitigation state and apply thermal mitigation requests.
+ 
++config QCOM_ANGLER_SAFE_START
++	bool "Nexus 6P: return to the fastboot menu when a start fails"
++	depends on ARCH_QCOM && OF && QCOM_WDT=y
++	help
++	  Switches the hardware watchdog on at the very beginning and tells the
++	  bootloader to show its fastboot menu after the next restart. A kernel
++	  that hangs while starting then does not need anybody at the buttons.
++
++	  Does nothing on other machines.
++
+ config QCOM_UBWC_CONFIG
+ 	tristate
+ 	depends on QCOM_SMEM
+diff --git a/drivers/soc/qcom/Makefile b/drivers/soc/qcom/Makefile
+index bddd6f0a5..de563e77b 100644
+--- a/drivers/soc/qcom/Makefile
++++ b/drivers/soc/qcom/Makefile
+@@ -42,3 +42,4 @@ qcom_ice-objs			+= ice.o
+ obj-$(CONFIG_QCOM_INLINE_CRYPTO_ENGINE)	+= qcom_ice.o
+ obj-$(CONFIG_QCOM_PBS) +=	qcom-pbs.o
+ obj-$(CONFIG_QCOM_UBWC_CONFIG) += ubwc_config.o
++obj-$(CONFIG_QCOM_ANGLER_SAFE_START) += angler-safe-start.o
+diff --git a/drivers/soc/qcom/angler-safe-start.c b/drivers/soc/qcom/angler-safe-start.c
+new file mode 100644
+index 000000000..34ce66786
+--- /dev/null
++++ b/drivers/soc/qcom/angler-safe-start.c
+@@ -0,0 +1,87 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Nexus 6P: come back from a start that failed
++ *
++ * A kernel that hangs while it starts leaves the phone dark until somebody
++ * holds its buttons. So the first thing done here is a note for the
++ * bootloader: "next time, show the fastboot menu", where a computer can take
++ * over again. An ordinary restart replaces the note, see the reboot-mode node.
++ *
++ * Then two clocks run against the start, because each misses something:
++ *
++ *  - The hardware watchdog catches a kernel that spins or is stuck with its
++ *    interrupts off. But its counter stands still while all cores sleep.
++ *  - A timer catches a kernel that waits quietly for something that never
++ *    comes. The first program stops it when it has taken over:
++ *    echo 1 >/sys/module/angler_safe_start/parameters/started
++ *
++ * The normal watchdog driver finds the hardware running and keeps it fed until
++ * the first program opens it.
++ */
++#define pr_fmt(fmt) "angler: " fmt
++
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/moduleparam.h>
++#include <linux/of.h>
++#include <linux/panic.h>
++#include <linux/printk.h>
++#include <linux/timer.h>
++
++#define IMEM_RESTART_REASON	0xfe87f65c
++#define REASON_FASTBOOT		0x77665500
++
++#define WDT_BASE		0xf9017000
++#define WDT_RST			0x04
++#define WDT_EN			0x08
++#define WDT_BARK_TIME		0x10
++#define WDT_BITE_TIME		0x14
++#define WDT_TICKS		(31 * 32764)	/* 20 bits is the most it can count */
++
++static unsigned int seconds = 60;
++module_param(seconds, uint, 0444);
++MODULE_PARM_DESC(seconds, "time for the start, 0 for no limit");
++
++static void too_slow(struct timer_list *t)
++{
++	panic("the start took more than %u seconds", seconds);
++}
++static DEFINE_TIMER(limit, too_slow);
++
++static int set_started(const char *val, const struct kernel_param *kp)
++{
++	timer_delete_sync(&limit);
++	return 0;
++}
++static const struct kernel_param_ops started_ops = { .set = set_started };
++module_param_cb(started, &started_ops, NULL, 0200);
++MODULE_PARM_DESC(started, "write anything: the start has worked");
++
++static int __init angler_safe_start(void)
++{
++	void __iomem *reason, *wdt;
++
++	if (!of_machine_is_compatible("huawei,angler"))
++		return 0;
++	reason = ioremap(IMEM_RESTART_REASON, 4);
++	wdt = ioremap(WDT_BASE, 0x20);
++	if (reason && wdt) {
++		writel(REASON_FASTBOOT, reason);
++		writel(0, wdt + WDT_EN);
++		writel(1, wdt + WDT_RST);
++		writel(WDT_TICKS, wdt + WDT_BARK_TIME);
++		writel(WDT_TICKS, wdt + WDT_BITE_TIME);
++		writel(1, wdt + WDT_EN);
++		/* Make sure it runs before anything can go wrong */
++		readl(wdt + WDT_EN);
++		if (seconds)
++			mod_timer(&limit, jiffies + seconds * HZ);
++		pr_info("a failed start ends in the fastboot menu, limit %u s\n", seconds);
++	}
++	if (wdt)
++		iounmap(wdt);
++	if (reason)
++		iounmap(reason);
++	return 0;
++}
++early_initcall(angler_safe_start);

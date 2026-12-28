@@ -1,0 +1,17 @@
+#!/bin/sh
+# Runs the watcher. Started and kept alive by caretaker.
+#
+# The watcher writes /tmp/watch/alive while it is really looking. When that is
+# ten minutes old, it is stuck: this script ends, and everything it has started
+# goes with it. Three times in a row, because setting the clock makes every
+# file look old for a moment.
+export PATH=/bin
+until [ -e /tmp/at-work ]; do sleep 2; done
+touch /tmp/watch/alive
+{ watcher -config /tmp/watch.json -set-clock -notify /tmp/notify.url -screen /dev/tty1 -dir /tmp/watch 2>&1; echo "watcher ended"; } | keep-log /tmp/watch.log &
+old=0
+while sleep 30; do
+    pidof watcher >/dev/null || exit 1
+    if [ -n "$(find /tmp/watch/alive -mmin +10 2>/dev/null)" ]; then old=$((old + 1)); else old=0; fi
+    [ $old -ge 3 ] && { echo "the watcher is stuck, starting it again" >>/tmp/watch.log; exit 1; }
+done

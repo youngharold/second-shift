@@ -19,9 +19,10 @@ These steps worked on one phone (H1511, "Angler VN2") on December 28, 2026.
 - `to-menu` goes to the fastboot menu, without touching the buttons.
 
 ## Good to know
-- After 30 minutes the test system restarts the phone. `touch /tmp/stay` prevents that.
+- After 30 minutes the test system restarts the phone into Android. `touch /tmp/stay` prevents that.
 - `screen` starts the phone's screen. Without a USB cable it starts by itself after about a minute.
-- Linux does not watch the battery yet. Stay with the phone while it runs and is on the cable.
-- After a crash the phone goes to its fastboot menu. Start the image again, and look in `/tmp/last-crash`.
+- `caretaker` watches the battery: at 48 °C or without readings it goes back to Android, and when the battery is empty it switches off. Charging itself stays as the phone's start code set it up, so stay near the phone the first few times.
+- `power` shows speed, supply, heat and battery. `speed-test 384000 1555200` checks calculations at these speeds. `battery-test` measures what the phone uses once the cable is out.
+- After a crash or a hang the phone goes to its fastboot menu by itself, within about 35 seconds. A start gets 60 seconds. Start the image again, and look in `/tmp/last-crash`.
 - If a core does not start, the kernel refuses to start another one until the phone restarts.
 - `tools/start-test.sh SERIAL out/second-shift.img 4` starts the image four times and checks all cores each time.

@@ -48,7 +48,7 @@ func TestDownOnceAndBackOnce(t *testing.T) {
 		t.Fatal("one good look must not be enough")
 	}
 	b.note(it, Result{OK: true})
-	if it.Down || len(*told) != 2 || (*told)[1] != "site works again after 18 minutes" {
+	if it.Down || len(*told) != 2 || (*told)[1] != "site works again after 20 minutes" {
 		t.Fatalf("got %v", *told)
 	}
 }
@@ -88,7 +88,7 @@ func TestOwnConnection(t *testing.T) {
 	b.setOnline(false)
 	b.setOnline(false)
 	*now = now.Add(5 * time.Minute)
-	if !b.isOffline() {
+	if b.offlineFor() == 0 {
 		t.Fatal("should be offline")
 	}
 	b.setOnline(true)
