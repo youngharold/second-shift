@@ -8,14 +8,22 @@ apart. Reading temperature, voltage and current asked for it three times, and
 looked every one or two milliseconds whether it had been granted, which kept a
 core from sleeping. Keep the access for all three, and look less often.
 ---
- drivers/power/supply/qcom-pmi8994-fg.c | 32 ++++++++++++++++++--------
- 1 file changed, 22 insertions(+), 10 deletions(-)
+ drivers/power/supply/qcom-pmi8994-fg.c | 44 +++++++++++++++++++-------
+ 1 file changed, 32 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/power/supply/qcom-pmi8994-fg.c b/drivers/power/supply/qcom-pmi8994-fg.c
-index 6a14b52e2..0c594835c 100644
+index 6a14b52e2..a57838df6 100644
 --- a/drivers/power/supply/qcom-pmi8994-fg.c
 +++ b/drivers/power/supply/qcom-pmi8994-fg.c
-@@ -127,6 +127,8 @@ struct pmi8994_fg {
+@@ -96,7 +96,6 @@
+ #define FIRST_EST_TIMEOUT_MS		2000
+ #define BATT_ID_TIMEOUT_MS		250
+ #define TELEM_CACHE_MS			1000
+-#define TELEM_MAX_AGE_MS	10000
+ #define MAX_SOC_TRIES			5
+ 
+ static const u8 bias_ua[] = {
+@@ -127,6 +126,8 @@ struct pmi8994_fg {
  	u32 chg_iterm_ma;
  	u32 resume_soc;
  	unsigned long telem_jiffies;
@@ -24,7 +32,7 @@ index 6a14b52e2..0c594835c 100644
  	int voltage_uv;
  	int current_ua;
  	int temp_decidegc;
-@@ -187,7 +189,8 @@ static int fg_req_access(struct pmi8994_fg *fg)
+@@ -187,7 +188,8 @@ static int fg_req_access(struct pmi8994_fg *fg)
  					RIF_MEM_ACCESS_REQ, 0);
  			return -ETIMEDOUT;
  		}
@@ -34,7 +42,7 @@ index 6a14b52e2..0c594835c 100644
  	}
  
  	return 0;
-@@ -258,7 +261,8 @@ static int fg_mem_read(struct pmi8994_fg *fg, u16 address, int offset,
+@@ -258,7 +260,8 @@ static int fg_mem_read(struct pmi8994_fg *fg, u16 address, int offset,
  	}
  
  out:
@@ -44,7 +52,7 @@ index 6a14b52e2..0c594835c 100644
  	return rc;
  }
  
-@@ -318,7 +322,8 @@ static int fg_mem_write(struct pmi8994_fg *fg, u16 address, int offset,
+@@ -318,7 +321,8 @@ static int fg_mem_write(struct pmi8994_fg *fg, u16 address, int offset,
  	}
  
  out:
@@ -54,7 +62,20 @@ index 6a14b52e2..0c594835c 100644
  	return rc;
  }
  
-@@ -634,6 +639,8 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
+@@ -630,10 +634,21 @@ static int fg_apply_board_settings(struct pmi8994_fg *fg)
+ 				   PATCH_NEG_CURRENT_BIT, PATCH_NEG_CURRENT_BIT);
+ }
+ 
++/*
++ * A new sample can take more than a second, and waiting for it costs power. So
++ * a reader gets the last one as long as it is not older than this. Measuring
++ * needs a lower value.
++ */
++static unsigned int max_age_ms = 10000;
++module_param(max_age_ms, uint, 0644);
++MODULE_PARM_DESC(max_age_ms, "Age up to which the last sample may be returned, in ms");
++
+ static int fg_refresh_telem(struct pmi8994_fg *fg)
  {
  	int rc, uv, ua, temp;
  
@@ -63,7 +84,16 @@ index 6a14b52e2..0c594835c 100644
  	if (fg->telem_valid &&
  	    time_before(jiffies,
  			fg->telem_jiffies + msecs_to_jiffies(TELEM_CACHE_MS)))
-@@ -654,7 +661,7 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
+@@ -645,7 +660,7 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
+ 	 */
+ 	if (fg->telem_valid &&
+ 	    time_before(jiffies, fg->telem_jiffies +
+-				 msecs_to_jiffies(TELEM_MAX_AGE_MS))) {
++				 msecs_to_jiffies(READ_ONCE(max_age_ms)))) {
+ 		unsigned long deadline = jiffies + msecs_to_jiffies(50);
+ 
+ 		mutex_lock(&fg->lock);
+@@ -654,7 +669,7 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
  					RIF_MEM_ACCESS_REQ, RIF_MEM_ACCESS_REQ);
  			while (!fg_mem_available(fg) &&
  			       time_before(jiffies, deadline))
@@ -72,7 +102,7 @@ index 6a14b52e2..0c594835c 100644
  			if (!fg_mem_available(fg)) {
  				fg_masked_write(fg, fg->mem_base + MEM_INTF_CFG,
  						RIF_MEM_ACCESS_REQ, 0);
-@@ -665,13 +672,17 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
+@@ -665,13 +680,17 @@ static int fg_refresh_telem(struct pmi8994_fg *fg)
  		mutex_unlock(&fg->lock);
  	}
  
@@ -96,7 +126,7 @@ index 6a14b52e2..0c594835c 100644
  	if (rc)
  		return rc;
  
-@@ -905,6 +916,7 @@ static int fg_probe(struct platform_device *pdev)
+@@ -905,6 +924,7 @@ static int fg_probe(struct platform_device *pdev)
  		return -ENOMEM;
  
  	fg->dev = &pdev->dev;

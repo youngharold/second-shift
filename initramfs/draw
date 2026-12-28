@@ -1,22 +1,27 @@
 #!/bin/sh
-# draw [SECONDS] [COMMAND]   what the phone uses, in mW, from its battery
+# draw [SAMPLES] [COMMAND]   what the phone uses, in mW, from its battery
 # With a command: before it, and after it. The charger ignores the cable meanwhile.
-# It measures quietly: one small process a second and nothing else.
+# It measures quietly: one small process a second and nothing else. The gauge is
+# told to answer with new samples only, which takes it up to 2.5 seconds each.
 b=/sys/class/power_supply/battery; c=/sys/class/power_supply/charger/charge_behaviour
 s=${1:-10}
+age=/sys/module/qcom_pmi8994_fg/parameters/max_age_ms
 one() {
-    n=0; sum=0; lo=999999; hi=0; sleep 3
+    n=0; sum=0; lo=999999; hi=0; new=0; last=; sleep 3
     while [ $n -lt "$s" ]; do
         read -r i <$b/current_now; read -r v <$b/voltage_now
+        [ "$i/$v" = "$last" ] || new=$((new + 1)); last=$i/$v
         p=$((-i * v / 1000000000)); sum=$((sum + p)); n=$((n + 1))
         [ $p -lt $lo ] && lo=$p; [ $p -gt $hi ] && hi=$p
         sleep 1
     done
-    echo "$1 $((sum / n)) mW ($lo to $hi)"
+    echo "$1 $((sum / n)) mW ($lo to $hi, $new samples)"
 }
 : >/tmp/quiet
+[ -w $age ] && echo 1000 >$age
 read -r mode <$c
 case $mode in *"[force"*) ;; *) echo force-discharge >$c; sleep 8 ;; esac
 if [ -n "$2" ]; then one before; eval "$2" || echo "the command failed"; sleep 5; one after; else one now; fi
 [ -e /tmp/keep-drawing ] || echo auto >$c
+[ -w $age ] && echo 10000 >$age
 rm -f /tmp/quiet

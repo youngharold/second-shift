@@ -4,10 +4,10 @@ Date: Mon, 28 Dec 2026 02:14:16 -0600
 Subject: [PATCH] soc: qcom: Add a module to change RPM clock requests by hand
 
 ---
- drivers/soc/qcom/Kconfig    |  6 +++
- drivers/soc/qcom/Makefile   |  1 +
- drivers/soc/qcom/rpm-vote.c | 73 +++++++++++++++++++++++++++++++++++++
- 3 files changed, 80 insertions(+)
+ drivers/soc/qcom/Kconfig    |   6 ++
+ drivers/soc/qcom/Makefile   |   1 +
+ drivers/soc/qcom/rpm-vote.c | 109 ++++++++++++++++++++++++++++++++++++
+ 3 files changed, 116 insertions(+)
  create mode 100644 drivers/soc/qcom/rpm-vote.c
 
 diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
@@ -39,16 +39,17 @@ index de563e77b..4d61c2965 100644
  obj-$(CONFIG_QCOM_ANGLER_SAFE_START) += angler-safe-start.o
 diff --git a/drivers/soc/qcom/rpm-vote.c b/drivers/soc/qcom/rpm-vote.c
 new file mode 100644
-index 000000000..21a0d77ea
+index 000000000..b34fe64a9
 --- /dev/null
 +++ b/drivers/soc/qcom/rpm-vote.c
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,109 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Change one clock request to the Qualcomm RPM by hand, to measure what it costs
 + *
 + *   echo "TYPE ID KHZ" >/sys/kernel/debug/rpm-vote	e.g. "clk2 0 200000"
 + *   echo "TYPE ID on|off" >/sys/kernel/debug/rpm-vote	for clocks that only know that
++ *   echo "TYPE ID LEVEL corn" >/sys/kernel/debug/rpm-vote	level of a supply, "smpa 2 4 corn"
 + *
 + * TYPE is the name the RPM uses: clk0 misc, clk1 buses, clk2 memory, clka
 + * crystal buffers and so on, see include/linux/soc/qcom/smd-rpm.h. This is for
@@ -57,6 +58,9 @@ index 000000000..21a0d77ea
 + */
 +#include <linux/debugfs.h>
 +#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_platform.h>
++#include <linux/platform_device.h>
 +#include <linux/soc/qcom/smd-rpm.h>
 +#include <linux/string.h>
 +#include <linux/uaccess.h>
@@ -65,18 +69,45 @@ index 000000000..21a0d77ea
 +
 +static struct dentry *file;
 +
++/* The same request the power domain driver sends */
++static int vote_key(u32 type, int id, const char *key, u32 value)
++{
++	struct {
++		__le32 key, nbytes, value;
++	} req = {
++		.key = cpu_to_le32(key[0] | key[1] << 8 | key[2] << 16 | (u32)key[3] << 24),
++		.nbytes = cpu_to_le32(sizeof(u32)),
++		.value = cpu_to_le32(value),
++	};
++	struct device_node *np = of_find_compatible_node(NULL, NULL, "qcom,msm8994-rpmpd");
++	struct platform_device *pdev = of_find_device_by_node(np);
++	struct qcom_smd_rpm *rpm;
++	int ret;
++
++	of_node_put(np);
++	if (!pdev)
++		return -ENODEV;
++	rpm = dev_get_drvdata(pdev->dev.parent);
++	ret = rpm ? qcom_rpm_smd_write(rpm, QCOM_SMD_RPM_ACTIVE_STATE, type, id, &req, sizeof(req)) : -ENODEV;
++	if (!ret)
++		ret = qcom_rpm_smd_write(rpm, QCOM_SMD_RPM_SLEEP_STATE, type, id, &req, sizeof(req));
++	put_device(&pdev->dev);
++	return ret;
++}
++
 +static ssize_t vote_write(struct file *f, const char __user *ubuf, size_t len, loff_t *pos)
 +{
-+	char buf[48] = "", type[5] = "", what[16] = "";
++	char buf[48] = "", type[5] = "", what[16] = "", key[5] = "";
 +	struct rpm_clk_resource clk = { };
 +	unsigned int khz;
-+	int id, ret;
++	int id, ret, words;
 +
 +	if (len >= sizeof(buf))
 +		return -EINVAL;
 +	if (copy_from_user(buf, ubuf, len))
 +		return -EFAULT;
-+	if (sscanf(buf, "%4s %d %15s", type, &id, what) != 3 || strlen(type) < 2)
++	words = sscanf(buf, "%4s %d %15s %4s", type, &id, what, key);
++	if (words < 3 || strlen(type) < 2 || (words == 4 && strlen(key) != 4))
 +		return -EINVAL;
 +
 +	clk.resource_type = type[0] | type[1] << 8 | type[2] << 16 | (u32)type[3] << 24;
@@ -88,6 +119,11 @@ index 000000000..21a0d77ea
 +		ret = kstrtouint(what, 10, &khz);
 +		if (ret)
 +			return ret;
++	}
++	if (words == 4) {
++		ret = clk.branch ? -EINVAL : vote_key(clk.resource_type, id, key, khz);
++		pr_info("rpm-vote: %s %d %s %s: %d\n", type, id, key, what, ret);
++		return ret ?: len;
 +	}
 +	ret = qcom_icc_rpm_set_bus_rate(&clk, QCOM_SMD_RPM_ACTIVE_STATE, khz);
 +	if (!ret)

@@ -1,24 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 318" width="760" height="318" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 264" width="760" height="264" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title id="t">An idle phone now needs a third less power</title>
-<desc id="d">Bars, in milliwatts from the battery, screen off: before 1204, memory and speed come down and unused parts off 898, idle cores keep only their contents 847, idle cores switch off 815.</desc>
+<desc id="d">Bars, in milliwatts from the battery, screen off: before 1171, memory and speed come down and unused parts off 848, idle cores switch off 781.</desc>
 <style>
 .bg { fill: #ffffff } .a { fill: #191919 } .b { fill: #666666 } .bar { fill: #257de0 } .line { stroke: #d5d5d5 }
 @media (prefers-color-scheme: dark) { .bg { fill: #191919 } .a { fill: #efefef } .b { fill: #9c9c9c } .bar { fill: #338ced } .line { stroke: #3a3a3a } }
 </style>
-<rect class="bg" width="760" height="318" rx="8"/>
+<rect class="bg" width="760" height="264" rx="8"/>
 <text class="a" x="24" y="34" font-size="18" font-weight="600">An idle phone now needs a third less power</text>
 <text class="b" x="24" y="56" font-size="13">Milliwatts from the battery, screen off, each step on top of the one before</text>
 <text class="a" x="236" y="94" font-size="13" text-anchor="end">Before</text>
 <path class="bar" d="M250 78h385.0a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4H250z"/>
-<text class="a" x="647" y="94" font-size="14" font-weight="600">1204</text>
+<text class="a" x="647" y="94" font-size="14" font-weight="600">1171</text>
 <text class="a" x="236" y="140" font-size="13" text-anchor="end">Memory and speed come down,</text><text class="a" x="236" y="156" font-size="13" text-anchor="end">unused parts are off</text>
-<path class="bar" d="M250 132h286.1a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4H250z"/>
-<text class="a" x="548" y="148" font-size="14" font-weight="600">898</text>
-<text class="a" x="236" y="194" font-size="13" text-anchor="end">Idle cores keep only</text><text class="a" x="236" y="210" font-size="13" text-anchor="end">their contents</text>
-<path class="bar" d="M250 186h269.6a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4H250z"/>
-<text class="a" x="532" y="202" font-size="14" font-weight="600">847</text>
-<text class="a" x="236" y="256" font-size="13" text-anchor="end">Idle cores switch off</text>
-<path class="bar" d="M250 240h259.3a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4H250z"/>
-<text class="a" x="521" y="256" font-size="14" font-weight="600">815</text>
-<line class="line" x1="250" y1="70" x2="250" y2="270" stroke-width="1"/>
-<text class="b" x="24" y="304" font-size="12">One Nexus 6P, December 28, 2026. Each value is the mean of ten or more seconds.</text></svg>
+<path class="bar" d="M250 132h277.7a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4H250z"/>
+<text class="a" x="540" y="148" font-size="14" font-weight="600">848</text>
+<text class="a" x="236" y="202" font-size="13" text-anchor="end">Idle cores switch off</text>
+<path class="bar" d="M250 186h255.4a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4H250z"/>
+<text class="a" x="517" y="202" font-size="14" font-weight="600">781</text>
+<line class="line" x1="250" y1="70" x2="250" y2="216" stroke-width="1"/>
+<text class="b" x="24" y="250" font-size="12">One Nexus 6P, December 28, 2026. Each value is the mean of 12 to 20 samples.</text></svg>

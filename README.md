@@ -20,7 +20,7 @@ A current Linux kernel for the Google Nexus 6P (`angler`, Snapdragon 810), and a
 
 At work it is idle nearly all the time and needs about 100 MB of memory with the screen on. All measurements are in [docs/results.md](docs/results.md).
 
-<img src="docs/power.svg" alt="Chart: what the idle phone draws from its battery. Before 1204 mW, memory and speed come down and unused parts are off 898 mW, idle cores keep only their contents 847 mW, idle cores switch off 815 mW" width="640">
+<img src="docs/power.svg" alt="Chart: what the idle phone draws from its battery. Before 1171 mW, memory and speed come down and unused parts are off 848 mW, idle cores switch off 781 mW" width="640">
 
 Most of that was found by asking what keeps running when nothing happens. The display driver wanted fast memory with the screen off. The speed governor left the cores at the speed of their last burst. Reading the battery kept a core awake for seconds. And the idle cores only stopped their clocks, although the chip can switch them off, even without the firmware interface that Linux normally uses for this. [How each step was measured](docs/results.md).
 
