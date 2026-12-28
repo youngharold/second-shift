@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log"
 	"math/rand/v2"
 	"net"
@@ -10,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,7 +25,9 @@ type Watcher struct {
 	slots  chan struct{}
 	keep   string // file with the notes for the next run, empty for none
 	saving sync.Mutex
-	began  time.Time // the rounds are counted from here
+	// The notes of the last run have been read, or there are none
+	recalled atomic.Bool
+	began    time.Time // the rounds are counted from here
 }
 
 // Every packet keeps the radio awake for two more seconds. Looks that are spread
@@ -168,6 +173,8 @@ func (w *Watcher) touch(name string) {
 
 // supervise looks after the watcher itself.
 //
+//	online    is written while the internet can be reached. Without it, a phone
+//	          that lives on its own starts again after an hour.
 //	alive     is written while everything is being looked at. When it gets old,
 //	          the watcher is started again from outside.
 //	no-data   is written when neither the internet nor a machine at home has
@@ -182,6 +189,9 @@ func (w *Watcher) supervise(ctx context.Context) {
 			time.Sleep(untilRound(time.Since(w.began), round))
 		}
 		w.setOnline(w.sureOnline(ctx))
+		if w.offlineFor() == 0 {
+			w.touch("online")
+		}
 		if w.offlineFor() == 0 && w.namesGone() && w.namesWork(ctx) {
 			w.setNames(true)
 		}
@@ -209,7 +219,10 @@ func (w *Watcher) goodbye(ctx context.Context) {
 			continue
 		}
 		c, stop := context.WithTimeout(ctx, 10*time.Second)
-		w.tell.send(c, []Event{{At: time.Now(), Bad: true, Text: "I am leaving my post: " + strings.TrimSpace(string(why))}})
+		list := append(w.tell.take(), Event{At: time.Now(), Bad: true, Text: "I am leaving my post: " + strings.TrimSpace(string(why))})
+		if err := w.tell.send(c, list); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			w.tell.putBack(list) // the next run sends it
+		}
 		stop()
 		w.save()
 		w.touch("said-goodbye")

@@ -6,7 +6,8 @@ try() { # try NAME WANTED TEMP CAPACITY CURRENT STAY(y/n) SECONDS
     d=$w/$1; mkdir -p "$d/b"
     [ "$3" = - ] || echo "$3" >"$d/b/temp"; [ "$4" = - ] || echo "$4" >"$d/b/capacity"; echo "$5" >"$d/b/current_now"
     [ "$6" = n ] || touch "$d/stay"
-    [ -z "${home:-}" ] || touch "$d/b/at-home"
+    [ -z "${home:-}" ] || [ -n "${nodata:-}" ] || touch "$d/b/at-home"
+    [ -z "${mv:-}" ] || { mkdir -p "$d/charger"; echo 1 >"$d/charger/online"; echo "${mv}000" >"$d/b/voltage_now"; }
     timeout "$7" "$c" test "$d/b" "$d/stay" >"$d/out"; r=$?
     if [ $r = "$2" ]; then echo "right: $1 ($(tail -1 "$d/out" | cut -d: -f2-))"; else echo "WRONG: $1 gave $r, wanted $2"; echo x >>"$w/bad"; fi
 }
@@ -31,18 +32,26 @@ home=1 try home-quiet       10 330 80  0      n 40 &
 home=1 try home-hot        124 495 80  500000 y 8 &
 home=1 try home-far-too-hot 11 560 80  500000 y 8 &
 home=1 try home-empty       11 300 3   -200000 y 8 &
+home=1 mv=3300 try home-empty-plugged  124 300 1 -100000 y 8 &
+home=1 mv=3000 try home-critical        11 300 1  100000 y 8 &
+home=1 nodata=1 try home-no-storage-hot     124 495 80 500000 y 8 &
+home=1 nodata=1 try home-no-storage-burning  11 560 80 500000 y 8 &
+home=1 nodata=1 try home-no-storage-quiet    12 330 80 0      n 40 &
+mv=3300 try plugged-empty 11 300 1 -100000 y 8 &
 try far-too-hot  10 560 80  500000  y 8 &
 # At home: hot, then the charger is told to stop, then cool, then a new start
 hot_home() {
     d=$w/hothome; mkdir -p "$d/b" "$d/charger"; echo 495 >"$d/b/temp"; echo 50 >"$d/b/capacity"; echo 0 >"$d/b/current_now"
     touch "$d/stay" "$d/b/at-home" "$d/b/at-work" "$d/charger/charge_behaviour"
-    timeout 30 "$c" test "$d/b" "$d/stay" >"$d/out" & p=$!
+    echo 3 >"$d/b/starts"
+    home=1 timeout 30 "$c" test "$d/b" "$d/stay" >"$d/out" & p=$!
     sleep 4; rm "$d/b/at-work"; sleep 2; got=$(cat "$d/charger/charge_behaviour")
     [ "$got" = inhibit-charge ] || { echo "WRONG: hot at home, the charger was told '$got'"; echo x >>"$w/bad"; }
     echo 440 >"$d/b/temp"; sleep 4
     kill -0 $p 2>/dev/null || { echo "WRONG: did not wait until it was cool"; echo x >>"$w/bad"; }
     echo 410 >"$d/b/temp"
     wait $p; [ $? = 10 ] && echo "right: hot at home, rests, and starts again when it is cool" || { echo "WRONG: did not start again"; echo x >>"$w/bad"; }
+    [ "$(cat "$d/b/starts")" = 0 ] || { echo "WRONG: a rest counts as a bad start"; echo x >>"$w/bad"; }
 }
 hot_home &
 # care: the battery's way through a day, and what the charger must be told

@@ -14,17 +14,18 @@ The start code stays as it is, so the fastboot menu is always there: hold power 
 
 ## Steps
 1. Get Google's original software for the phone (`angler-opm7.181205.001`) and keep its `boot.img`. That is the way back.
-2. With the phone in its fastboot menu: `tools/install.sh SERIAL out/second-shift.img erase-android-data`. It restarts the phone, reads the area back and compares it.
+2. With the phone in its fastboot menu: `tools/install.sh SERIAL out/second-shift.img erase-android-data`. It starts the image from memory first. Then it writes, restarts the phone, reads the area back and compares it.
 3. Give it its settings: `your-password-command | tools/wifi-key.py "Network name" | tools/settings.sh private/watch.json`
 4. `tools/phone-shell.py "reboot -f"`. From now on it goes to work by itself.
 
-A newer version later: `tools/phone-shell.py to-menu`, then `tools/install.sh SERIAL IMAGE`. Settings and notes stay.
+A newer version later: `tools/install.sh SERIAL IMAGE`. The phone may be at work meanwhile. Settings and notes stay.
 
 ## When something goes wrong
 - A crash or a hang starts the system again. The end of its log is kept, for the last eight starts, in `/data/logs`.
-- Three starts in a row that do not lead to ten minutes of work: the fourth ends in the fastboot menu, where a computer can take over.
+- Three starts in a row that crash within ten minutes: the fourth ends in the fastboot menu, where a computer can take over.
+- It runs, but cannot reach the internet for an hour: it starts again, then after two, four and six hours. `touch /tmp/hands-off` stops that while you work on it.
 - Battery at 48 °C: work, radio, screen and charging stop until it is down to 42 °C, then the phone starts again. At 55 °C it switches off.
-- Battery empty, because the power was gone for long: it switches off.
+- Battery empty, because the power was gone for long: it switches off. Whether it switches itself on when the power returns has not been tried.
 
 ## Back to Android
 ```sh

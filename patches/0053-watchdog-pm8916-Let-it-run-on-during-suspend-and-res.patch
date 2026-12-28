@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 10:01:32 -0600
+Subject: [PATCH] watchdog: pm8916: Let it run on during suspend, and reset
+ warm
+
+The watchdog in the power chip has a clock of its own, so it is the only one
+that notices when the whole processor chip has stopped. That is most useful
+during suspend, when it was switched off.
+
+A warm reset keeps the memory, and the crash log in it. The watchdog goes on
+counting through such a reset, so stop it before a clean restart.
+
+Both are off unless asked for.
+---
+ drivers/watchdog/pm8916_wdt.c | 29 +++++++++++++++++++++++++++--
+ 1 file changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/watchdog/pm8916_wdt.c b/drivers/watchdog/pm8916_wdt.c
+index 16778c67d..12dd9869e 100644
+--- a/drivers/watchdog/pm8916_wdt.c
++++ b/drivers/watchdog/pm8916_wdt.c
+@@ -36,6 +36,14 @@
+ #define PM8916_WDT_MIN_TIMEOUT		1
+ #define PM8916_WDT_MAX_TIMEOUT		127
+ 
++static bool run_in_suspend;
++module_param(run_in_suspend, bool, 0644);
++MODULE_PARM_DESC(run_in_suspend, "Keep the watchdog running during suspend");
++
++static bool warm_reset;
++module_param(warm_reset, bool, 0444);
++MODULE_PARM_DESC(warm_reset, "Keep the memory powered during the reset, for the crash log");
++
+ struct pm8916_wdt {
+ 	struct regmap *regmap;
+ 	struct watchdog_device wdev;
+@@ -209,10 +217,10 @@ static int pm8916_wdt_probe(struct platform_device *pdev)
+ 	if (val & S2_RESET_EN_BIT)
+ 		set_bit(WDOG_HW_RUNNING, &wdt->wdev.status);
+ 
+-	/* Configure watchdog to hard-reset mode */
++	/* Configure what the watchdog does */
+ 	err = regmap_write(wdt->regmap,
+ 			   wdt->baseaddr + PON_PMIC_WD_RESET_S2_CTL,
+-			   RESET_TYPE_HARD);
++			   warm_reset ? RESET_TYPE_WARM : RESET_TYPE_HARD);
+ 	if (err) {
+ 		dev_err(dev, "failed configure watchdog\n");
+ 		return err;
+@@ -230,6 +238,13 @@ static int pm8916_wdt_probe(struct platform_device *pdev)
+ 	watchdog_init_timeout(&wdt->wdev, 0, dev);
+ 	pm8916_wdt_configure_timers(&wdt->wdev);
+ 
++	/*
++	 * It goes on counting through a warm reset, and nothing feeds it in the
++	 * bootloader. That is fine after a crash, but not after a clean restart.
++	 */
++	if (warm_reset)
++		watchdog_stop_on_reboot(&wdt->wdev);
++
+ 	return devm_watchdog_register_device(dev, &wdt->wdev);
+ }
+ 
+@@ -237,6 +252,13 @@ static int pm8916_wdt_suspend(struct device *dev)
+ {
+ 	struct pm8916_wdt *wdt = dev_get_drvdata(dev);
+ 
++	/*
++	 * This one has a clock of its own, so it even notices when all of the
++	 * chip has stopped. The system must wake up in time to feed it.
++	 */
++	if (run_in_suspend)
++		return pm8916_wdt_ping(&wdt->wdev);
++
+ 	if (watchdog_active(&wdt->wdev))
+ 		return pm8916_wdt_stop(&wdt->wdev);
+ 
+@@ -247,6 +269,9 @@ static int pm8916_wdt_resume(struct device *dev)
+ {
+ 	struct pm8916_wdt *wdt = dev_get_drvdata(dev);
+ 
++	if (run_in_suspend)
++		return pm8916_wdt_ping(&wdt->wdev);
++
+ 	if (watchdog_active(&wdt->wdev))
+ 		return pm8916_wdt_start(&wdt->wdev);
+ 

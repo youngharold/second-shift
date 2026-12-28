@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +58,31 @@ func (t *Teller) trouble() string {
 		return ""
 	}
 	return "Messages are not getting through since " + t.failing.Format("Jan 2, 3:04 PM")
+}
+
+// waiting returns a copy of what has not been sent yet.
+func (t *Teller) waiting() []Event {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.Clone(t.queue)
+}
+
+func (t *Teller) take() []Event {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	list := t.queue
+	t.queue = nil
+	return list
+}
+
+// putBack puts older messages in front of the queue again.
+func (t *Teller) putBack(list []Event) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.queue = append(slices.Clone(list), t.queue...)
+	if n := len(t.queue); n > eventCount {
+		t.queue = t.queue[n-eventCount:]
+	}
 }
 
 func (t *Teller) run(ctx context.Context) {

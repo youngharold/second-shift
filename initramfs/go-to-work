@@ -6,6 +6,7 @@
 # at-home puts them there. The work itself is done by job-wifi and job-watch,
 # which caretaker keeps alive.
 [ -s /tmp/wifi.key ] && [ -s /tmp/watch.json ] || { echo "/tmp/wifi.key or /tmp/watch.json is missing"; exit 1; }
+[ -e /tmp/too-hot ] && { echo "the battery is hot"; exit 1; }
 [ -e /tmp/at-work ] && { echo "already at work"; exit 0; }
 [ -e /sys/class/net/wlan0 ] || wifi-start || exit 1
 mkdir -p /tmp/watch

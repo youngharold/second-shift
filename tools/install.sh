@@ -9,14 +9,21 @@
 #
 # The first time, add "erase-android-data": that makes a small file system for
 # settings and notes where Android had its data. THAT DATA IS GONE THEN. Later
-# versions keep it. Install only an image that has worked from memory.
+# versions keep it.
+#
+# It starts the image from memory first. That shows that it works, and that the
+# phone comes to its menu by an orderly way: after a crash, the watchdog in the
+# power chip goes on counting there and could cut the writing short.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd); T=${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools; P=$T/fastboot
-[ $# -ge 2 ] || { sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 2; }
 serial=$1; image=$2; erase=${3:-}
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 var() { "$P" -s "$serial" getvar "$1" 2>&1 | sed -n "s/^$1: *//p" | head -1 | tr -d '\r\t '; }
 
+"$here/start-test.sh" "$serial" "$image" 1 || { echo "the image does not start from memory"; exit 1; }
+"$here/phone-shell.py" "(sleep 1; to-menu) >/dev/null 2>&1 &" >/dev/null
+for i in $(seq 1 40); do "$P" devices | grep -q "$serial" && break; sleep 1; done
 "$P" devices | grep -q "$serial" || { echo "the phone is not in its fastboot menu"; exit 1; }
 [ "$(var product)" = angler ] || { echo "this is not a Nexus 6P"; exit 1; }
 [ "$(var unlocked)" = yes ] || { echo "the phone is locked"; exit 1; }

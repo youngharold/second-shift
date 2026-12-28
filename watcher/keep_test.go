@@ -67,6 +67,10 @@ func TestBrokenNotes(t *testing.T) {
 	}
 	b, _, _, told := setup(Check{Name: "site", Every: 300})
 	w := &Watcher{Board: b, keep: file}
+	w.save()
+	if s, _ := os.ReadFile(file); string(s) != `{"saved":"2026-` {
+		t.Fatal("wrote over notes that had not been read")
+	}
 	w.recallFrom(file)
 	w.recallFrom(file + ".none")
 	if len(*told) != 0 || len(b.events) != 0 {
@@ -87,5 +91,22 @@ func TestOnlySoManyEventsAreKept(t *testing.T) {
 	b.recall(m)
 	if len(b.events) != eventCount {
 		t.Fatalf("%d events", len(b.events))
+	}
+}
+
+func TestUnsentMessagesSurvive(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "notes.json")
+	b, _, now, _ := setup(Check{Name: "site", Every: 300})
+	w := &Watcher{Board: b, keep: file, tell: newTeller(filepath.Join(t.TempDir(), "url"), "test")}
+	w.recallFrom(file)
+	w.tell.add(Event{At: *now, Bad: true, Text: "site: gone"})
+	w.save()
+
+	b2, _, _, _ := setup(Check{Name: "site", Every: 300})
+	w2 := &Watcher{Board: b2, keep: file, tell: newTeller("somewhere", "test")}
+	w2.tell.add(Event{At: *now, Text: "newer"})
+	w2.recallFrom(file)
+	if q := w2.tell.waiting(); len(q) != 2 || q[0].Text != "site: gone" || q[1].Text != "newer" {
+		t.Fatalf("waiting: %v", q)
 	}
 }

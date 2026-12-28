@@ -17,6 +17,7 @@ type memory struct {
 	Saved  time.Time       `json:"saved"`
 	Events []Event         `json:"events"`
 	Items  map[string]past `json:"items"`
+	Unsent []Event         `json:"unsent,omitempty"` // messages that did not get through yet
 }
 
 type past struct {
@@ -43,13 +44,13 @@ func (b *Board) remember() memory {
 // recall takes over what an earlier run knew. Call it when the clock is right.
 // Something that was down stays down until it has been seen working, so its
 // return is told, and a fault that is already known is not told twice.
-func (b *Board) recall(m memory) {
+func (b *Board) recall(m memory) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
 	sane := func(t time.Time) bool { return t.After(notBefore) && !t.After(now.Add(time.Minute)) }
 	if !sane(m.Saved) {
-		return // written with a wrong clock
+		return false // written with a wrong clock
 	}
 	old := slices.DeleteFunc(slices.Clone(m.Events), func(e Event) bool { return !sane(e.At) })
 	b.events = append(old, b.events...)
@@ -66,6 +67,7 @@ func (b *Board) recall(m memory) {
 		it.Looks, it.Good = p.Looks, p.Good
 	}
 	b.event(false, "I started again. My last note is from %s.", m.Saved.In(time.Local).Format("Jan 2, 15:04"))
+	return true
 }
 
 func readMemory(file string) (m memory, err error) {
@@ -108,6 +110,7 @@ const (
 )
 
 func (w *Watcher) recallFrom(file string) {
+	defer w.recalled.Store(true)
 	m, err := readMemory(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return
@@ -116,17 +119,24 @@ func (w *Watcher) recallFrom(file string) {
 		log.Print("the notes of the last run cannot be read: ", err)
 		return
 	}
-	w.recall(m)
+	if w.recall(m) && w.tell != nil {
+		w.tell.putBack(m.Unsent)
+	}
 }
 
-// save writes the notes down, now.
+// save writes the notes down, now. Before the old ones have been read there is
+// nothing to say, and it would only wipe them out.
 func (w *Watcher) save() {
-	if w.keep == "" {
+	if w.keep == "" || !w.recalled.Load() {
 		return
 	}
 	w.saving.Lock()
 	defer w.saving.Unlock()
-	if err := writeMemory(w.keep, w.remember()); err != nil {
+	m := w.remember()
+	if w.tell != nil {
+		m.Unsent = w.tell.waiting()
+	}
+	if err := writeMemory(w.keep, m); err != nil {
 		log.Print("cannot write the notes: ", err)
 	}
 }

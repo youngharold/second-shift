@@ -6,15 +6,24 @@
 #
 # A crash then starts this system again and not the fastboot menu, because there
 # may be no computer to talk to the menu. But a system that crashes at every
-# start needs somebody: /data/starts counts them, ten minutes of work set it
-# back to 0, and after three bad ones in a row the menu is the better place.
+# start needs somebody: /data/starts counts them, ten minutes without a crash
+# set it back to 0, and after three bad ones in a row the menu is the better
+# place. So this comes early, before USB and the other cores.
+#
+# If the system runs but the work does not succeed, a new start may help: after
+# an hour without the internet, then after two, four and six. /tmp/hands-off
+# stops that for as long as somebody works on the phone.
 export PATH=/bin
 [ "$home" = 1 ] || exit 0
 say() { echo "second-shift: $*" >/dev/kmsg; }
 number() { n=$(cat "$1" 2>/dev/null); case "$n" in ''|*[!0-9]*) n=0 ;; esac; echo "$n"; }
 write() { echo "$2" >"$1.new" && sync && mv "$1.new" "$1" && sync; }
 
-why=$(storage 2>&1) || { say "$why"; exit 1; }
+i=0
+until why=$(storage 2>&1); do
+    i=$((i + 1)); [ $i -ge 10 ] && { say "$why"; exit 1; }
+    sleep 5
+done
 n=$(($(number /data/starts) + 1)); total=$(($(number /data/total) + 1))
 write /data/total "$total"
 
@@ -25,7 +34,7 @@ echo "before start $total" >"$slot/which"
 
 if [ "$n" -gt 3 ]; then
     write /data/starts 0
-    say "three starts in a row did not get to work, to the menu"
+    say "three starts in a row ended badly, to the menu"
     sleep 1; to-menu
 fi
 write /data/starts "$n" || { say "cannot count the starts"; exit 1; }
@@ -38,13 +47,35 @@ for f in wifi.key watch.json notify.url; do
     [ -s "/data/settings/$f" ] && cp "/data/settings/$f" "/tmp/$f"
 done
 umask 022
+# The other cores first. If that hangs, work without them
+i=0
+until [ -e /tmp/setup-done ] || [ $i -ge 60 ]; do sleep 1; i=$((i + 1)); done
 i=0
 until go-to-work >/tmp/go.log 2>&1; do
     say "not at work: $(tail -1 /tmp/go.log)"
-    i=$((i + 1)); [ $i -ge 5 ] && exit 1
+    i=$((i + 1)); [ $i -ge 5 ] && break
     sleep 30
 done
+touch /tmp/stay
+
+counted=1; quiet=0; minutes=0
+patience=$(number /data/patience); [ "$patience" -ge 60 ] || patience=60
 while sleep 60; do
-    [ "$(cut -d. -f1 /proc/uptime)" -ge 600 ] && [ -e /tmp/at-work ] && pidof watcher >/dev/null &&
-        [ -n "$(find /tmp/watch/alive -mmin -10 2>/dev/null)" ] && { write /data/starts 0; exit 0; }
+    minutes=$((minutes + 1)); quiet=$((quiet + 1))
+    [ $counted = 1 ] && [ $minutes -ge 10 ] && {
+        if write /data/starts 0; then counted=0; else mount -o remount,rw /data; say "cannot write to the storage"; fi
+    }
+    # The watcher leaves this note each time it has reached the internet
+    if [ -e /tmp/watch/online ]; then
+        rm -f /tmp/watch/online; quiet=0
+        [ "$patience" = 60 ] || { patience=60; write /data/patience 60; }
+    fi
+    [ -e /tmp/hands-off ] || [ -e /tmp/too-hot ] && quiet=0
+    [ $quiet -ge "$patience" ] || continue
+    say "no internet for $patience minutes, starting again"
+    patience=$((patience * 2)); [ $patience -le 360 ] || patience=360
+    write /data/patience $patience; write /data/starts 0
+    echo "no internet, starting again" >/tmp/watch/leaving
+    i=0; until [ -e /tmp/watch/said-goodbye ] || [ $i -ge 14 ]; do sleep 1; i=$((i + 1)); done
+    sync; reboot -f
 done

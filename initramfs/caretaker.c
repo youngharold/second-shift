@@ -19,7 +19,8 @@
  *    charger go off, and at 42 degrees the phone starts again. At 55 degrees
  *    it switches off
  *  - battery at 4 percent or less and not charging, or at 1 percent or less,
- *    twice in a row: switch off
+ *    twice in a row: switch off. At home the battery may be this empty when the
+ *    power has just come back, so with the cable in only the voltage counts
  *  - 30 minutes after somebody last said something over USB: back to the
  *    fastboot menu, where it was started from, unless /tmp/stay exists.
  *    tools/phone-shell.py touches /tmp/contact each time. "menu_after=SECONDS" on the kernel command line
@@ -61,6 +62,7 @@
 #define COOL		420
 #define FAR_TOO_HOT	550
 #define EMPTY		4	/* percent */
+#define CRITICAL	3100	/* millivolts */
 #define TIME_LIMIT	1800
 #define BLIND_LIMIT	300
 #define READ_EVERY	20
@@ -69,9 +71,10 @@
 #define CARE_LOW	45	/* charge until it is at ENOUGH */
 #define TO_MENU		(-1)
 
-struct reading { int temp, capacity, current_ma; };
+struct reading { int temp, capacity, current_ma, mv, plugged; };
 
 static int testing;
+static int home;			/* started from the phone's own storage */
 static const char *room = "/tmp";	/* where the notes are */
 
 static int note(const char *name)
@@ -174,7 +177,7 @@ static void leave(int how, const char *why)
 {
 	const char *what = how == RB_POWER_OFF ? "switching off" :
 			   how == TO_MENU ? "to the menu" :
-			   note("at-home") ? "starting again" : "back to Android";
+			   home ? "starting again" : "back to Android";
 
 	say("%s, %s", why, what);
 	if (testing)
@@ -222,6 +225,13 @@ static int believable(int capacity, int mv)
 	else if (mv > 0 && mv < 3800)
 		most = CARE_ENOUGH;
 	return capacity < most ? capacity : most;
+}
+
+static int is_empty(const struct reading *r)
+{
+	if (home && r->plugged)
+		return r->mv > 0 && r->mv < CRITICAL;
+	return (r->capacity <= EMPTY && r->current_ma <= 0) || r->capacity <= 1;
 }
 
 static const char *care_choice(int capacity, const char *before)
@@ -297,6 +307,7 @@ static void reader(int out, const char *dir, int every)
 	for (;; sleep(every)) {
 		struct reading r;
 		int ua = 0, uv = 0;
+		char charger[200];
 
 		if (read_int(dir, "temp", &r.temp) || read_int(dir, "capacity", &r.capacity))
 			continue;
@@ -306,6 +317,10 @@ static void reader(int out, const char *dir, int every)
 		read_int(dir, "voltage_now", &uv);
 		r.capacity = believable(r.capacity, uv / 1000);
 		r.current_ma = ua / 1000;
+		r.mv = uv / 1000;
+		r.plugged = 0;
+		snprintf(charger, sizeof(charger), "%s/../charger", dir);
+		read_int(testing ? charger : "/sys/class/power_supply/charger", "online", &r.plugged);
 		if (write(out, &r, sizeof(r)) != sizeof(r))
 			_exit(1);
 		care(dir, r.capacity);
@@ -336,6 +351,21 @@ static pid_t launch(const char *path)
 		_exit(127);
 	}
 	return p;
+}
+
+/* A good reason to leave. at-home must not count this start as a bad one */
+static void forgive(void)
+{
+	char p[200];
+	int f;
+
+	snprintf(p, sizeof(p), "%s/starts", testing ? room : "/data");
+	f = open(p, O_WRONLY | O_TRUNC | O_CLOEXEC);
+	if (f < 0)
+		return;
+	if (write(f, "0\n", 2) != 2)
+		say("cannot write %s", p);
+	close(f);
 }
 
 /* Too hot, and there is nobody else to hand over to */
@@ -378,6 +408,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "caretaker is the first program of the phone\n");
 		return 1;
 	}
+	home = getenv("home") && !strcmp(getenv("home"), "1");
 	signal(SIGPIPE, SIG_IGN);
 	while (pipe2(pipefd, O_CLOEXEC | O_NONBLOCK)) {
 		say("no pipe: %s", strerror(errno));
@@ -420,21 +451,27 @@ int main(int argc, char **argv)
 		while (read(pipefd[0], &r, sizeof(r)) == sizeof(r)) {
 			last = now();
 			hot = r.temp >= HOT ? hot + 1 : 0;
-			empty = (r.capacity <= EMPTY && r.current_ma <= 0) || r.capacity <= 1 ? empty + 1 : 0;
+			empty = is_empty(&r) ? empty + 1 : 0;
 			far_too_hot = r.temp >= FAR_TOO_HOT ? far_too_hot + 1 : 0;
 			cool = r.temp <= COOL ? cool + 1 : 0;
-			if (hot == 2 && !note("at-home"))
+			if (hot == 2 && !home)
 				leave(RB_AUTOBOOT, "the battery is hot");
-			if (far_too_hot == 2)
+			if (far_too_hot == 2) {
+				forgive();
 				leave(RB_POWER_OFF, "the battery is far too hot");
+			}
 			if (hot == 2 && !resting) {
 				rest();
 				resting = 1;
 			}
-			if (resting && cool >= 2)
+			if (resting && cool >= 2) {
+				forgive();
 				leave(RB_AUTOBOOT, "the battery has cooled down");
-			if (empty == 2)
+			}
+			if (empty == 2) {
+				forgive();
 				leave(RB_POWER_OFF, "the battery is empty");
+			}
 		}
 		t = (now() - start) * speed;
 		heard = contact();

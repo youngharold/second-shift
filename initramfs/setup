@@ -20,6 +20,9 @@ say() { echo "second-shift: $*" >/dev/kmsg; }
 mkdir -p /tmp/last-crash
 cp /sys/fs/pstore/* /tmp/last-crash/ 2>/dev/null
 
+# Started from the phone's own storage: count this start, then go to work.
+at-home &
+
 usb() {
     g=/sys/kernel/config/usb_gadget/ss
     mkdir -p $g/strings/0x409 $g/configs/c.1/strings/0x409 $g/functions/acm.0 || return 1
@@ -46,6 +49,4 @@ if usb; then say "USB shell ready"; else say "no USB controller found"; fi
 for n in 1 2 3; do
     wake-core $n >/dev/null 2>&1 || { say "core $n did not start"; break; }
 done
-
-# Started from the phone's own storage: go to work without being told.
-at-home &
+touch /tmp/setup-done

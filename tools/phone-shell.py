@@ -79,12 +79,16 @@ if a.put:
     # The name is not quoted, so keep it simple
     if not all(c.isalnum() or c in "/._-" for c in a.put):
         sys.exit("--put: only letters, digits and /._- in the file name")
-    send(f"rm -f {a.put}; umask 077; base64 -d >{a.put} <<'E_O_F'\n{base64.encodebytes(put).decode()}E_O_F\n")
+    send(f"rm -f {a.put}.new; umask 077; base64 -d >{a.put}.new <<'E_O_F'\n{base64.encodebytes(put).decode()}E_O_F\n")
     want = hashlib.sha256(put).hexdigest()
-    send(f"umask 022; sha256sum {a.put} | cut -c1-64; echo; echo put''done\n")
+    send(f"umask 022; sha256sum {a.put}.new | cut -c1-64; echo; echo put''done\n")
     out, ok = read_until(b"putdone", 10 + len(put) / 20000)
     if not ok or want.encode() not in out:
-        sys.exit(f"{a.put} did not arrive intact")
+        sys.exit(f"{a.put} did not arrive intact, the old one is still there")
+    # In one step, so that there is always a whole file
+    send(f"sync; mv {a.put}.new {a.put} && sync; echo moved''-$?\n")
+    if not read_until(b"moved-0", 10)[1]:
+        sys.exit(f"{a.put} could not be put in place")
     print(f"{a.put}: {len(put)} bytes, arrived intact", flush=True)
 for n, c in enumerate(a.commands):
     mark = f"end-of-{n}-{os.getpid()}"

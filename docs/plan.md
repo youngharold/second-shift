@@ -6,6 +6,7 @@ One step at a time. Each step ends with a measurement, see [results](results.md)
 3. **Battery.** Done: it is read, and at work it is kept between 45 and 62 %. All limits stay as the phone's start code sets them, charging can only be made less.
 4. **Wi-Fi and the job.** Done: the phone watches machines and websites.
 5. **Power.** A third less so far, idle and at work. The whole phone can sleep on 0.27 W, and its clock wakes it (`nap`).
+   Before the main supply may go any lower in sleep, the storage controller must give up its clock there too (`sdhci-msm` only does so at run time).
    Next: let it nap between two rounds, with the picture left on the panel, which can hold it by itself. Later: the main supplies and the main clock of the chip never go off, because nobody tells the power manager (RPM) that the processors are asleep.
 6. **Staying.** Done: it starts from the phone's own storage, goes to work without being told, and comes back after a crash.
 7. **Nightlight.** The own small system runs. Next: touch, and brightness that follows the light in the room.
