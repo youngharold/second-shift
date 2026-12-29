@@ -157,6 +157,7 @@ check) check && say "ready" ;;
 on)
     hold; rm -f /tmp/plug-why
     [ -e /tmp/plug-on ] && { say "already on"; free; exit 0; }
+    [ ! -e /tmp/helper-on ] || { wrong "This phone is the helper now. End that first."; free; exit 1; }
     check || { free; exit 1; }
     if [ -z "$2" ] && ! pidof start >/dev/null; then
         wrong "Only the start screen has the button that ends it."; free; exit 1

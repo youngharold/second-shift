@@ -23,6 +23,8 @@ if [ -s "$here/out/watcher" ]; then
 fi
 # The start screen is optional, too: it comes from the BytesOS repository
 [ -s "$here/out/start" ] && cp "$here/out/start" "$r/bin/"
+# The phone as a helper for a computer that runs: bytesos, helper/phone/gadget/helper
+[ ! -s "$here/out/helper" ] || cp "$here/out/helper" "$r/bin/"
 gcc -Os -Wall -static -nostdlib -ffreestanding -fno-stack-protector -Wl,--build-id=none,-z,noseparate-code -s \
     -o "$r/bin/to-menu" "$here/initramfs/to-menu.c"
 gcc -O2 -Wall -static -s -o "$r/bin/caretaker" "$here/initramfs/caretaker.c"
