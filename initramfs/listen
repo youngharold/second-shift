@@ -13,24 +13,27 @@ from=/data/hear; p=/tmp/hear/hear; lock=/tmp/listen.lock
 most=${1:-40}; [ "$most" -gt 2 ] 2>/dev/null || most=40
 wait=8; [ "$most" -gt 9 ] || wait=$((most - 2))      # so long for the first word
 [ -s $from/sums ] || { echo "nothing here can understand speech" >&2; exit 4; }
-# Nothing can be run from the storage itself, so it runs from memory
-if [ ! -x $p ]; then
-    mkdir -p /tmp/hear && cp $from/hear $p.$$ || exit 1
-    [ "$(sha256sum $p.$$ | cut -c1-64)" = "$(awk '$2 == "hear" {print $1}' $from/sums)" ] || { rm -f $p.$$; echo "the program is damaged" >&2; exit 1; }
-    chmod 755 $p.$$ && mv $p.$$ $p
-fi
-signs=; [ -e /proc/self/fd/3 ] && signs="-s 3"
 all=
 end() {
     trap '' INT TERM HUP
     [ -z "$all" ] || { kill $(jobs -p) 2>/dev/null; kill $all 2>/dev/null; wait; }
+    rm -f $p.$$
     [ "$(readlink $lock)" != $$ ] || rm -f $lock
 }
 trap end EXIT
 trap 'exit 1' INT TERM HUP
+# Nothing can be run from the storage itself, so it runs from memory
+if [ ! -x $p ]; then
+    mkdir -p /tmp/hear && cp $from/hear $p.$$ || exit 1
+    [ "$(sha256sum $p.$$ | cut -c1-64)" = "$(awk '$2 == "hear" {print $1}' $from/sums)" ] || { echo "the program is damaged" >&2; exit 1; }
+    chmod 755 $p.$$ && mv $p.$$ $p
+fi
+signs=; [ -e /proc/self/fd/3 ] && signs="-s 3"
+# Its number can belong to somebody else by now, so it is asked for its name
+there() { tr '\0' ' ' 2>/dev/null <"/proc/$1/cmdline" | grep -q listen; }
 # One after the other: the one before may still put the microphone away
 until ln -s $$ $lock 2>/dev/null; do
-    o=$(readlink $lock) && [ -n "$o" ] && ! kill -0 "$o" 2>/dev/null && [ "$(readlink $lock)" = "$o" ] && rm -f $lock
+    o=$(readlink $lock) && [ -n "$o" ] && ! there "$o" && [ "$(readlink $lock)" = "$o" ] && rm -f $lock
     sleep 0.05
 done
 # The microphone starts while the model is still being read. A pipe holds two seconds

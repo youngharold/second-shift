@@ -14,14 +14,13 @@ for d in /sys/class/remoteproc/remoteproc*; do
     [ -e "$d/name" ] && grep -q "adsp" "$d/name" && r=$d
 done
 [ -n "$r" ] || { echo "this kernel does not know the sound processor" >&2; exit 1; }
-end() {
-    umount /tmp/vendor 2>/dev/null
-    [ "$(readlink $lock)" != $$ ] || rm -f $lock
-}
+end() { [ "$(readlink $lock)" != $$ ] || { umount /tmp/vendor 2>/dev/null; rm -f $lock; }; }
 trap end EXIT
 trap 'exit 1' INT TERM HUP
+# Its number can belong to somebody else by now, so it is asked for its name
+there() { tr '\0' ' ' 2>/dev/null <"/proc/$1/cmdline" | grep -q sound; }
 until ln -s $$ $lock 2>/dev/null; do
-    o=$(readlink $lock) && [ -n "$o" ] && ! kill -0 "$o" 2>/dev/null && [ "$(readlink $lock)" = "$o" ] && rm -f $lock
+    o=$(readlink $lock) && [ -n "$o" ] && ! there "$o" && [ "$(readlink $lock)" = "$o" ] && rm -f $lock
     sleep 0.1
 done
 case $(cat "$r/state") in
@@ -43,8 +42,12 @@ if [ -n "$go" ]; then
     fi
     echo start >"$r/state" || { echo "the sound processor did not start" >&2; exit 1; }
 fi
-n=0
-while [ ! -e /dev/snd/pcmC0D1c ]; do
-    n=$((n + 1)); [ $n -le 60 ] || { echo "the sound chip does not answer" >&2; exit 1; }
-    sleep 0.05
-done
+up() {
+    n=0
+    until [ -e /dev/snd/pcmC0D1c ]; do
+        n=$((n + 1)); [ $n -le 60 ] || return 1
+        sleep 0.05
+    done
+}
+# When the chip does not come, both begin once more
+up || { echo stop >"$r/state"; sleep 0.5; echo start >"$r/state"; up; } || { echo "the sound chip does not answer" >&2; exit 1; }

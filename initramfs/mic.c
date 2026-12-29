@@ -182,8 +182,8 @@ int main(int argc, char **argv)
 	long n = 0;
 
 	bad = way(input, gain);
-	pcm = bad ? -1 : start(rate, &piece);
-	if (!bad && pcm < 0)
+	pcm = bad || over ? -1 : start(rate, &piece);
+	if (!bad && !over && pcm < 0)
 		fprintf(stderr, "mic: it does not start: %s\n", strerror(errno)), bad = 1;
 	while (!bad && !over && (want < 0 || got < want)) {
 		struct snd_xferi x = { .buf = b, .frames = piece };
