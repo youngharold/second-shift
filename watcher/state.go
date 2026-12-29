@@ -27,6 +27,7 @@ type Item struct {
 	CertSoon bool
 	Seen     bool // looked at least once
 	Problem  string
+	Health   *Health   // what a server said about itself the last time
 	Since    time.Time // of the present state
 	Last     time.Time
 	Took     time.Duration
@@ -42,6 +43,11 @@ type Item struct {
 	certGood     int
 	times        []time.Duration
 	quiet        flaps
+	told         time.Time // when Health came
+	found        []*found  // what there is to say about it
+	disks        []seen
+	news         []time.Time // the messages of the last hour
+	loud         time.Time   // when there were too many
 }
 
 // flaps keeps something that comes and goes from filling the messages.
@@ -155,6 +161,22 @@ func (b *Board) clockMoved(d time.Duration) {
 		move(&it.Since)
 		move(&it.Last)
 		move(&it.firstFail)
+		move(&it.told)
+		for _, k := range it.found {
+			move(&k.Since)
+			move(&k.Told)
+			move(&k.quiet.last)
+			for i := range k.quiet.at {
+				move(&k.quiet.at[i])
+			}
+		}
+		for i := range it.disks {
+			move(&it.disks[i].Last)
+		}
+		for i := range it.news {
+			move(&it.news[i])
+		}
+		move(&it.loud)
 	}
 }
 
@@ -240,6 +262,12 @@ func (b *Board) note(it *Item, r Result) time.Duration {
 	now := b.now()
 	every := time.Duration(it.Every) * time.Second
 	it.Seen, it.Last, it.Took = true, now, r.Took
+	soon := false
+	if r.Health != nil {
+		soon = b.find(it, r.Health)
+		r.Health.Disks = r.Health.Disks[:min(len(r.Health.Disks), mostDisks)]
+		it.Health, it.told = r.Health, now
+	}
 	it.Looks++
 	it.recent = append(it.recent, r.OK)
 	if len(it.recent) > recentLooks {
@@ -297,7 +325,11 @@ func (b *Board) note(it *Item, r Result) time.Duration {
 			return min(every, 20*time.Second)
 		}
 		if it.quiet.solved(now) {
-			b.event(false, "%s works again after %s", it.Name, span(now.Sub(it.Since)))
+			again := "works"
+			if it.Server != "" { // one of its disks may still be broken
+				again = "answers"
+			}
+			b.event(false, "%s %s again after %s", it.Name, again, span(now.Sub(it.Since)))
 		}
 		it.Down, it.shaky, it.Since, it.recent = false, false, now, nil
 	}
@@ -330,6 +362,9 @@ func (b *Board) note(it *Item, r Result) time.Duration {
 			// Some servers of a site may still have the old one
 			it.CertEnd, it.CertSoon = r.CertEnd, false
 		}
+	}
+	if soon {
+		return min(every, 20*time.Second)
 	}
 	return every
 }

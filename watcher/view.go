@@ -30,6 +30,10 @@ type Row struct {
 	MS    int64   `json:"ms"`
 	Since string  `json:"since"`
 	Good  float64 `json:"good"` // share of good looks, 0 to 100
+
+	Health *Health `json:"health,omitempty"` // of a server that tells
+	Age    int64   `json:"age,omitempty"`    // of that, in seconds
+	Old    bool    `json:"old,omitempty"`    // it should have come again by now
 }
 
 type Group struct {
@@ -62,6 +66,11 @@ func (b *Board) view() View {
 		if it.Looks > 0 {
 			r.Good = 100 * float64(it.Good) / float64(it.Looks)
 		}
+		if it.Health != nil {
+			age := now.Sub(it.told)
+			r.Health, r.Age, r.Old = it.Health, int64(age.Seconds()), age > time.Duration(2*it.Every)*time.Second+time.Minute
+		}
+		found, all := it.worst()
 		switch {
 		case !it.Seen:
 			r.State, r.Text = "new", "not looked at yet"
@@ -72,8 +81,14 @@ func (b *Board) view() View {
 		case it.Down:
 			r.State, r.Text = "down", it.Problem
 			down++
+		case found != nil && found.Bad:
+			r.State, r.Text, r.Since = "down", found.say(all), span(now.Sub(found.Since))
+			down++
 		case it.fails > 0:
 			r.State, r.Text, r.Since = "slow", "looking again: "+it.Problem, span(now.Sub(it.firstFail))
+			slow++
+		case found != nil:
+			r.State, r.Text, r.Since = "slow", found.say(all), span(now.Sub(found.Since))
 			slow++
 		case it.Slow:
 			r.State, r.Text = "slow", "works, but slowly"

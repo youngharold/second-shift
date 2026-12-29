@@ -15,13 +15,15 @@ import (
 	"time"
 )
 
-// Check is one thing to look after. Exactly one of URL, TCP and Host is set.
+// Check is one thing to look after. Exactly one of URL, TCP, Host and Server is set.
 type Check struct {
 	Group string `json:"group"`
 	Name  string `json:"name"`
 	URL   string `json:"url,omitempty"`  // a web page
 	TCP   string `json:"tcp,omitempty"`  // host:port that must accept a connection
 	Host  string `json:"host,omitempty"` // host:port, a refusal counts as alive too
+
+	Server string `json:"server,omitempty"` // host:port of a server that runs ../health
 
 	Contains string `json:"contains,omitempty"` // text the page must have
 	LandsOn  string `json:"lands_on,omitempty"` // for a forwarding address: where it must end
@@ -38,6 +40,7 @@ type Result struct {
 	NoName  bool          // the name could not be looked up
 	Took    time.Duration // until the whole answer was there
 	CertEnd time.Time     // when the certificate of a web page ends
+	Health  *Health       // what a server says about itself
 }
 
 const (
@@ -109,7 +112,7 @@ func public(addr string) bool {
 
 // atHome tells the machines at home from the rest of the world.
 func (c *Check) atHome() bool {
-	if c.Home {
+	if c.Home || c.Server != "" {
 		return true
 	}
 	host := c.TCP + c.Host
@@ -138,7 +141,7 @@ func (c *Check) atHome() bool {
 
 // needsNames is true when a name server is needed to get there.
 func (c *Check) needsNames() bool {
-	host := c.TCP + c.Host
+	host := c.TCP + c.Host + c.Server
 	if c.URL != "" {
 		if u, err := url.Parse(c.URL); err == nil {
 			host = u.Host
@@ -158,6 +161,8 @@ func look(ctx context.Context, c *Check) Result {
 		r = lookPage(ctx, c)
 	case c.TCP != "":
 		r = lookPort(ctx, c.TCP, false)
+	case c.Server != "":
+		r = lookServer(ctx, c)
 	default:
 		r = lookPort(ctx, c.Host, true)
 	}

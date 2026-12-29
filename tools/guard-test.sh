@@ -54,6 +54,18 @@ hot_home() {
     [ "$(cat "$d/b/starts")" = 0 ] || { echo "WRONG: a rest counts as a bad start"; echo x >>"$w/bad"; }
 }
 hot_home &
+# What somebody has chosen on the screen
+chosen() { # chosen WORD WANTED
+    d=$w/chosen-$1; mkdir -p "$d/b"; echo 300 >"$d/b/temp"; echo 80 >"$d/b/capacity"; echo 0 >"$d/b/current_now"; echo 3 >"$d/b/starts"; touch "$d/stay"
+    timeout 8 "$c" test "$d/b" "$d/stay" >"$d/out" & p=$!
+    sleep 2; echo "$1" >"$d/b/please"
+    wait $p; r=$?; [ $r = "$2" ] && echo "right: somebody wants $1 ($(tail -1 "$d/out" | cut -d: -f2-))" || { echo "WRONG: somebody wants $1, it gave $r"; echo x >>"$w/bad"; }
+    [ ! -e "$d/b/please" ] || { echo "WRONG: the wish $1 is still there"; echo x >>"$w/bad"; }
+    [ "$2" = 124 ] || [ "$(cat "$d/b/starts")" = 0 ] || { echo "WRONG: a wish counts as a bad start"; echo x >>"$w/bad"; }
+}
+chosen off 11 &
+chosen again 10 &
+chosen offline 124 &
 # care: the battery's way through a day, and what the charger must be told
 care() {
     d=$w/care; mkdir -p "$d/b" "$d/charger"; echo 300 >"$d/b/temp"; echo 0 >"$d/b/current_now"; touch "$d/stay" "$d/b/at-work" "$d/charger/charge_behaviour"

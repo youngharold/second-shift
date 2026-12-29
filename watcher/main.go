@@ -56,13 +56,13 @@ func readConfig(file string) (*Config, error) {
 	for i := range c.Checks {
 		k := &c.Checks[i]
 		set := 0
-		for _, s := range []string{k.URL, k.TCP, k.Host} {
+		for _, s := range []string{k.URL, k.TCP, k.Host, k.Server} {
 			if s != "" {
 				set++
 			}
 		}
 		if k.Name == "" || set != 1 {
-			return nil, fmt.Errorf("check %d needs a name and exactly one of url, tcp, host", i+1)
+			return nil, fmt.Errorf("check %d needs a name and exactly one of url, tcp, host, server", i+1)
 		}
 		if k.Every < 10 {
 			k.Every = 300

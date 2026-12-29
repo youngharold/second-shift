@@ -177,6 +177,29 @@ static void goodbye(const char *why, const char *what)
 
 static void jobs_end(void);
 
+/*
+ * Writes down what is still in the memory. Slow storage may need longer for that than the
+ * watchdogs wait, and broken storage never ends, so another process does it.
+ */
+static void saved(void)
+{
+	pid_t p = fork();
+
+	if (p < 0) {
+		sync();
+		return;
+	}
+	if (!p) {
+		sync();
+		_exit(0);
+	}
+	for (int i = 0; i < 600 && waitpid(p, NULL, WNOHANG) != p; i++) {
+		if (i % 10 == 0)
+			feed();
+		usleep(100000);
+	}
+}
+
 static void leave(int how, const char *why)
 {
 	const char *what = how == RB_POWER_OFF ? "switching off" :
@@ -188,7 +211,7 @@ static void leave(int how, const char *why)
 		exit(how == RB_POWER_OFF ? 11 : how == TO_MENU ? 12 : 10);
 	goodbye(why, what);
 	jobs_end();
-	sync();
+	saved();
 	usleep(200000);
 	if (how == TO_MENU)
 		syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
@@ -409,6 +432,22 @@ static void forgive(void)
 	close(f);
 }
 
+/* What somebody has chosen on the screen */
+static int wished(void)
+{
+	char p[200], s[8] = "";
+	int f, n;
+
+	snprintf(p, sizeof(p), "%s/please", room);
+	f = open(p, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+	if (f < 0)
+		return 0;
+	n = read(f, s, sizeof(s) - 1);
+	close(f);
+	unlink(p);
+	return n <= 0 ? 0 : !strcmp(s, "off\n") ? (int)RB_POWER_OFF : !strcmp(s, "again\n") ? RB_AUTOBOOT : 0;
+}
+
 /* Too hot, and there is nobody else to hand over to */
 static void rest(void)
 {
@@ -436,7 +475,7 @@ int main(int argc, char **argv)
 {
 	const char *battery = "/sys/class/power_supply/battery", *stay = "/tmp/stay";
 	int pipefd[2], hot = 0, far_too_hot = 0, cool = 0, resting = 0, empty = 0;
-	int every = READ_EVERY, speed = 1;
+	int every = READ_EVERY, speed = 1, how;
 	long start, last, heard, limit = getenv("menu_after") ? atol(getenv("menu_after")) : 0;
 	pid_t reader_pid = 0;
 
@@ -514,6 +553,11 @@ int main(int argc, char **argv)
 				forgive();
 				leave(RB_POWER_OFF, "the battery is empty");
 			}
+		}
+		how = wished();
+		if (how) {
+			forgive();
+			leave(how, "you wanted it");
 		}
 		t = (now() - start) * speed;
 		heard = contact();

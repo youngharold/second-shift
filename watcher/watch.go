@@ -93,7 +93,7 @@ func (w *Watcher) sureOnline(ctx context.Context) bool {
 func (w *Watcher) homeAnswers(ctx context.Context, but *Item) bool {
 	var addrs []string
 	for _, it := range w.items {
-		if a := it.TCP + it.Host; it != but && a != "" && it.atHome() && len(addrs) < 5 {
+		if a := it.TCP + it.Host + it.Server; it != but && a != "" && it.atHome() && len(addrs) < 5 {
 			addrs = append(addrs, a)
 		}
 	}

@@ -26,9 +26,29 @@ type past struct {
 	CertSoon bool      `json:"cert_soon,omitempty"`
 	CertEnd  time.Time `json:"cert_end,omitzero"`
 	Problem  string    `json:"problem,omitempty"`
+	Found    []told    `json:"found,omitempty"`
+	Disks    []seen    `json:"disks,omitempty"`
 	Since    time.Time `json:"since"`
 	Looks    int       `json:"looks"`
 	Good     int       `json:"good"`
+}
+
+// told is a finding with what it takes to stay quiet about it
+type told struct {
+	found
+	Muted  bool        `json:"muted,omitempty"`
+	Last   time.Time   `json:"last,omitzero"`
+	Faults []time.Time `json:"faults,omitempty"`
+}
+
+// key is what a check is called in the notes. Two in different groups can have one name.
+func (b *Board) key(it *Item) string {
+	for _, o := range b.items {
+		if o != it && o.Name == it.Name {
+			return it.Group + ": " + it.Name
+		}
+	}
+	return it.Name
 }
 
 func (b *Board) remember() memory {
@@ -36,7 +56,13 @@ func (b *Board) remember() memory {
 	defer b.mu.Unlock()
 	m := memory{Saved: b.now(), Events: slices.Clone(b.events), Items: map[string]past{}}
 	for _, it := range b.items {
-		m.Items[it.Name] = past{it.Down, it.Slow, it.CertSoon, it.CertEnd, it.Problem, it.Since, it.Looks, it.Good}
+		var all []told
+		for _, k := range it.found {
+			if k.Open || k.Said || k.Hushed || k.quiet.muted || !k.Told.IsZero() {
+				all = append(all, told{found{Finding: k.Finding, Open: k.Open, Said: k.Said, Hushed: k.Hushed, Since: k.Since, Told: k.Told}, k.quiet.muted, k.quiet.last, slices.Clone(k.quiet.at)})
+			}
+		}
+		m.Items[b.key(it)] = past{it.Down, it.Slow, it.CertSoon, it.CertEnd, it.Problem, all, slices.Clone(it.disks), it.Since, it.Looks, it.Good}
 	}
 	return m
 }
@@ -58,12 +84,25 @@ func (b *Board) recall(m memory) bool {
 		b.events = slices.Clone(b.events[n-eventCount:])
 	}
 	for _, it := range b.items {
-		p, ok := m.Items[it.Name]
+		p, ok := m.Items[b.key(it)]
 		if !ok || it.Looks > 0 || !sane(p.Since) {
 			continue
 		}
 		it.Down, it.Slow, it.Problem, it.Since = p.Down, p.Slow, p.Problem, p.Since
 		it.CertSoon, it.CertEnd = p.CertSoon, p.CertEnd
+		for _, k := range p.Found[:min(len(p.Found), mostFound)] {
+			if it.Server != "" && k.Key != "" && !k.Since.After(now) && !k.Told.After(now) {
+				k.quiet = flaps{at: k.Faults[:min(len(k.Faults), flapLimit)], last: k.Last, muted: k.Muted}
+				if k.Last.After(now) {
+					k.quiet.last = now
+				}
+				it.found = append(it.found, &k.found)
+			}
+		}
+		if it.Server != "" {
+			it.disks = slices.DeleteFunc(slices.Clone(p.Disks[:min(len(p.Disks), mostFound)]), func(s seen) bool { return s.Last.After(now) })
+			it.told = m.Saved // the hours without me do not count
+		}
 		it.Looks, it.Good = p.Looks, p.Good
 	}
 	b.event(false, "I started again. My last note is from %s.", m.Saved.In(time.Local).Format("Jan 2, 15:04"))

@@ -20,6 +20,7 @@ The key and the list live in the phone's memory only. After a restart, repeat st
 | `url` | A web page. It must answer, and with a valid certificate |
 | `tcp` | `host:port` that must accept a connection |
 | `host` | `host:port` of a machine that is only asked whether it is there. "Refused" counts as yes |
+| `server` | `host:port` of a server that runs [health](server.md). It tells about its disks, too |
 | `contains` | Text that must be on the page |
 | `lands_on` | For an address that forwards: where it must end |
 | `every` | Seconds between two looks. 300 for pages and 60 for machines if left out |
