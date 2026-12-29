@@ -1,0 +1,228 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 11:31:59 -0600
+Subject: [PATCH] arm64: dts: qcom: angler: Describe the sound chip and its
+ microphones
+
+---
+ .../qcom/msm8994-huawei-angler-rev-101.dts    | 118 ++++++++++++++++++
+ arch/arm64/boot/dts/qcom/msm8994.dtsi         |  49 ++++++++
+ 2 files changed, 167 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+index 3880a7a1d..1c559752e 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
++++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+@@ -8,6 +8,7 @@
+ /dts-v1/;
+ 
+ #include <dt-bindings/interconnect/qcom,msm8994.h>
++#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
+ #include <dt-bindings/thermal/thermal.h>
+ #include "msm8994.dtsi"
+ #include "pm8994.dtsi"
+@@ -1257,6 +1258,11 @@ &adsp_pil {
+ 	status = "okay";
+ };
+ 
++/* Memory that both processors may use */
++&q6asmdai {
++	memory-region = <&audio_mem>;
++};
++
+ &slimbam {
+ 	status = "okay";
+ };
+@@ -1278,6 +1284,118 @@ tomtom_ifd: ifd@0,0 {
+ 		wcd9330: codec@1,0 {
+ 			compatible = "slim217,130";
+ 			reg = <1 0>;
++			slim-ifc-dev = <&tomtom_ifd>;
++
++			clocks = <&rpmcc RPM_SMD_DIV_CLK1>;
++			clock-names = "mclk";
++			interrupts-extended = <&tlmm 72 IRQ_TYPE_LEVEL_HIGH>;
++			reset-gpios = <&tlmm 68 GPIO_ACTIVE_LOW>;
++
++			pinctrl-0 = <&wcd_mclk>, <&wcd_intr>, <&wcd_reset>;
++			pinctrl-names = "default";
++
++			vdd-buck-supply = <&pm8994_s5>;
++			vdd-tx-h-supply = <&pm8994_s4>;
++			vdd-rx-h-supply = <&pm8994_s4>;
++			vdd-px-supply = <&pm8994_s4>;
++			vdd-a-1p2v-supply = <&pm8994_l11>;
++			vdd-cx1-supply = <&pm8994_l11>;
++			vdd-cx2-supply = <&pm8994_l11>;
++
++			qcom,micbias1-microvolt = <1800000>;
++			qcom,micbias2-microvolt = <2700000>;
++			qcom,micbias3-microvolt = <1800000>;
++
++			#sound-dai-cells = <1>;
++		};
++	};
++};
++
++&pm8994_gpios {
++	wcd_mclk: wcd-mclk-state {
++		pins = "gpio15";
++		function = PMIC_GPIO_FUNC_FUNC1;
++		power-source = <PM8994_GPIO_S4>;
++		qcom,drive-strength = <PMIC_GPIO_STRENGTH_LOW>;
++		bias-disable;
++		input-disable;
++		output-low;
++	};
++};
++
++&tlmm {
++	wcd_intr: wcd-intr-state {
++		pins = "gpio72";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
++	wcd_reset: wcd-reset-state {
++		pins = "gpio68";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++};
++
++/ {
++	/* AMIC1 is the main microphone, AMIC3 sits at the camera, AMIC4 is the third */
++	sound {
++		compatible = "qcom,msm8994-sndcard";
++		model = "Nexus 6P";
++
++		audio-routing = "AMIC1", "MIC BIAS1",
++				"AMIC2", "MIC BIAS2",
++				"AMIC3", "MIC BIAS1",
++				"AMIC4", "MIC BIAS1";
++
++		mm1-dai-link {
++			link-name = "MultiMedia1";
++
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
++			};
++		};
++
++		mm2-dai-link {
++			link-name = "MultiMedia2";
++
++			cpu {
++				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
++			};
++		};
++
++		headphones-dai-link {
++			link-name = "Headphones";
++
++			cpu {
++				sound-dai = <&q6afedai SLIMBUS_0_RX>;
++			};
++
++			platform {
++				sound-dai = <&q6routing>;
++			};
++
++			codec {
++				sound-dai = <&wcd9330 0>;
++			};
++		};
++
++		microphones-dai-link {
++			link-name = "Microphones";
++
++			cpu {
++				sound-dai = <&q6afedai SLIMBUS_0_TX>;
++			};
++
++			platform {
++				sound-dai = <&q6routing>;
++			};
++
++			codec {
++				sound-dai = <&wcd9330 1>;
++			};
+ 		};
+ 	};
+ };
+diff --git a/arch/arm64/boot/dts/qcom/msm8994.dtsi b/arch/arm64/boot/dts/qcom/msm8994.dtsi
+index efa52fb58..63e45d59a 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8994.dtsi
+@@ -10,6 +10,8 @@
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/power/qcom-rpmpd.h>
+ #include <dt-bindings/soc/qcom,apr.h>
++#include <dt-bindings/sound/qcom,q6asm.h>
++#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
+ 
+ / {
+ 	interrupt-parent = <&intc>;
+@@ -281,6 +283,7 @@ mba_mem: memory@c6700000 {
+ 		};
+ 
+ 		audio_mem: memory@c7000000 {
++			compatible = "shared-dma-pool";
+ 			reg = <0 0xc7000000 0 0x800000>;
+ 			no-map;
+ 		};
+@@ -1343,6 +1346,52 @@ service@3 {
+ 						reg = <APR_SVC_ADSP_CORE>;
+ 						compatible = "qcom,q6core";
+ 					};
++
++					q6afe: service@4 {
++						compatible = "qcom,q6afe";
++						reg = <APR_SVC_AFE>;
++
++						q6afedai: dais {
++							compatible = "qcom,q6afe-dais";
++							#address-cells = <1>;
++							#size-cells = <0>;
++							#sound-dai-cells = <1>;
++						};
++					};
++
++					q6asm: service@7 {
++						compatible = "qcom,q6asm";
++						reg = <APR_SVC_ASM>;
++
++						q6asmdai: dais {
++							compatible = "qcom,q6asm-dais";
++							#address-cells = <1>;
++							#size-cells = <0>;
++							#sound-dai-cells = <1>;
++
++							qcom,proc-id = <1>;
++
++							dai@0 {
++								reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
++								direction = <Q6ASM_DAI_RX>;
++							};
++
++							dai@1 {
++								reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
++								direction = <Q6ASM_DAI_TX>;
++							};
++						};
++					};
++
++					q6adm: service@8 {
++						compatible = "qcom,q6adm";
++						reg = <APR_SVC_ADM>;
++
++						q6routing: routing {
++							compatible = "qcom,q6adm-routing";
++							#sound-dai-cells = <0>;
++						};
++					};
+ 				};
+ 			};
+ 		};

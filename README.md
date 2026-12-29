@@ -33,11 +33,12 @@ Most of that was found by asking what keeps running when nothing happens. The di
 The four large cores stay off on purpose. They use the most power, and they are the part that fails on many of these phones.
 
 ## The parts
-- **Kernel:** Linux 7.4 with 79 patches, [59 of them here](docs/patches.md).
+- **Kernel:** Linux 7.4 with 103 patches, [83 of them here](docs/patches.md).
 - **[caretaker](initramfs/caretaker.c):** the first program on the phone. It looks after the battery, feeds the watchdog and starts everything else again when it ends.
 - **[wifi](initramfs/wifi.c):** a WPA2 client in one file, about 1100 lines, that uses the kernel's own encryption. It [has a test](tests/wifi-test.c) with a made-up attacker.
 - **[tilt](initramfs/tilt.c):** asks the phone's sensor hub which side is up, so that the picture turns with the phone. The hub is a small processor of its own and still runs the software Google left on it.
 - **[own-model](initramfs/own-model):** a small language model on the phone itself, for the moments when nothing stronger can be reached. `tools/put-model.sh` puts it there. [What it can do](https://github.com/youngharold/bytesos/blob/main/docs/small-models.md)
+- **[mic](initramfs/mic.c), [sound](initramfs/sound), [listen](initramfs/listen):** the phone's microphones, the processor and the chip behind them, and one spoken sentence as text, worked out on the phone. The microphone is on only while `listen` runs, whatever ends it. `tools/put-hear.sh` brings the part that understands speech. [How it works](https://github.com/youngharold/bytesos/blob/main/docs/voice.md)
 - **[plug](initramfs/plug):** makes the phone the drive, keyboard and network card from which an old computer starts BytesOS. The computer can only read that drive, and it never gets the phone's own USB shell, also not after a restart. [How it works](https://github.com/youngharold/bytesos/blob/main/docs/plug.md)
 - **[keys](initramfs/keys):** makes the phone a USB keyboard for the computer it is plugged into, in the simple language a BIOS understands. The first piece of a phone that starts old computers. Tried on one computer that was already running, not in a BIOS yet.
 - **[watcher](watcher/):** one Go program without other libraries. It looks at web pages, ports and certificates, waits for three failures in a row before it believes one, and can tell a broken website from a broken internet connection or name server at home. How to set it up: [docs/watcher.md](docs/watcher.md).
@@ -51,7 +52,7 @@ It exists to show how little is needed, and as a place to try things on the bare
 
 ## What this builds on
 - [angler-mainline](https://github.com/theshubhamp/angler-mainline) by Shubham Patil: 20 patches for the screen, graphics, touch and Wi-Fi on Linux 7.4. This project starts from them.
-- [msm8994-mainline](https://github.com/msm8994-mainline/linux) by davigamer987 and sonic011gamer, made for the OnePlus 2, which has the same chip: the processor clock, the heat sensors, the battery gauge, and giving back clocks that nobody uses. Their patches are here under their names, fitted to this phone.
+- [msm8994-mainline](https://github.com/msm8994-mainline/linux) by davigamer987 and sonic011gamer, made for the OnePlus 2, which has the same chip: the processor clock, the heat sensors, the battery gauge, giving back clocks that nobody uses, and the driver for the sound chip with its microphones. Their patches are here under their names, fitted to this phone.
 - The first Linux support for this phone by Jeremy McNicoll, and later work by Petr Vorel, both in the official kernel.
 - Google's original kernel for the phone, the reference for its voltages and wiring.
 - The letters on the phone's screen are from the font [Inter](https://rsms.me/inter/) ([license](watcher/OFL-Inter.txt)).

@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: davigamer987 <davimarchesiprimo@gmail.com>
+Date: Tue, 24 Nov 2026 14:27:32 +0100
+Subject: [PATCH] ASoC: codecs: wcd9330: Stop reporting to the jack when the
+ card goes
+
+The jack is the card's and goes with it. A jack interrupt after the card
+unbound reported to freed memory. Forget the jack when the component is
+removed, after any running jack interrupt has finished.
+
+Assisted-by: LLM
+---
+ sound/soc/codecs/wcd9330.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/sound/soc/codecs/wcd9330.c b/sound/soc/codecs/wcd9330.c
+index 7621c03f8..1f7a86b8a 100644
+--- a/sound/soc/codecs/wcd9330.c
++++ b/sound/soc/codecs/wcd9330.c
+@@ -2335,8 +2335,24 @@ static int wcd9330_codec_probe(struct snd_soc_component *component)
+ 	return 0;
+ }
+ 
++/*
++ * The jack belongs to the sound card and goes with it, as when the ADSP
++ * restarts: stop reporting to it, after a running jack interrupt is done.
++ */
++static void wcd9330_codec_remove(struct snd_soc_component *component)
++{
++	struct wcd9330_codec *wcd = snd_soc_component_get_drvdata(component);
++
++	if (wcd->irq > 0)
++		disable_irq(wcd->irq);
++	wcd->hs_jack = NULL;
++	if (wcd->irq > 0)
++		enable_irq(wcd->irq);
++}
++
+ static const struct snd_soc_component_driver wcd9330_component_drv = {
+ 	.probe = wcd9330_codec_probe,
++	.remove = wcd9330_codec_remove,
+ 	.controls = wcd9330_snd_controls,
+ 	.num_controls = ARRAY_SIZE(wcd9330_snd_controls),
+ 	.dapm_widgets = wcd9330_dapm_widgets,

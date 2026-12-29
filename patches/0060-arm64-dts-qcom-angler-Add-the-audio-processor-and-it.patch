@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 18:00:28 -0600
+Subject: [PATCH] arm64: dts: qcom: angler: Add the audio processor and its bus
+
+From the maker's msm8994.dtsi: qcom,lpass@fe200000, slim@fe12f000 and the BAM
+at fe104000.
+---
+ .../qcom/msm8994-huawei-angler-rev-101.dts    | 18 +++++
+ arch/arm64/boot/dts/qcom/msm8994.dtsi         | 69 +++++++++++++++++++
+ 2 files changed, 87 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+index c1b1ea0e6..82ede75f7 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
++++ b/arch/arm64/boot/dts/qcom/msm8994-huawei-angler-rev-101.dts
+@@ -1246,3 +1246,21 @@ sensor_hub_lines: sensor-hub-lines-state {
+ &pmi8994_spmi_regulators {
+ 	status = "disabled";
+ };
++
++/*
++ * The processor for sound. Its program comes from the phone's own storage and
++ * is not there when the kernel starts, so somebody has to start it.
++ */
++&adsp_pil {
++	/* Where the original system puts it. The secure world refuses other places */
++	memory-region = <&peripheral_region>;
++	status = "okay";
++};
++
++&slimbam {
++	status = "okay";
++};
++
++&slim_msm {
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/qcom/msm8994.dtsi b/arch/arm64/boot/dts/qcom/msm8994.dtsi
+index fc8fabee4..efa52fb58 100644
+--- a/arch/arm64/boot/dts/qcom/msm8994.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8994.dtsi
+@@ -9,6 +9,7 @@
+ #include <dt-bindings/clock/qcom,rpmcc.h>
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/power/qcom-rpmpd.h>
++#include <dt-bindings/soc/qcom,apr.h>
+ 
+ / {
+ 	interrupt-parent = <&intc>;
+@@ -1277,6 +1278,74 @@ gmu_sram: gmu-sram@0 {
+ 				reg = <0x0 0x180000>;
+ 			};
+ 		};
++
++		slimbam: dma-controller@fe104000 {
++			compatible = "qcom,bam-v1.4.0";
++			reg = <0xfe104000 0x20000>;
++			interrupts = <GIC_SPI 164 IRQ_TYPE_LEVEL_HIGH>;
++			#dma-cells = <1>;
++			num-channels = <31>;
++			qcom,controlled-remotely;
++			qcom,ee = <1>;
++			qcom,num-ees = <2>;
++			status = "disabled";
++		};
++
++		slim_msm: slim-ngd@fe12f000 {
++			compatible = "qcom,slim-ngd-v1.5.0";
++			reg = <0xfe12f000 0x2c000>;
++			interrupts = <GIC_SPI 163 IRQ_TYPE_LEVEL_HIGH>;
++			dmas = <&slimbam 3>, <&slimbam 4>;
++			dma-names = "rx", "tx";
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		adsp_pil: remoteproc@fe200000 {
++			compatible = "qcom,msm8974-adsp-pil";
++			reg = <0xfe200000 0x100>;
++
++			interrupts-extended = <&intc GIC_SPI 162 IRQ_TYPE_EDGE_RISING>,
++					      <&adsp_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
++					      <&adsp_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
++					      <&adsp_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
++					      <&adsp_smp2p_in 3 IRQ_TYPE_EDGE_RISING>;
++			interrupt-names = "wdog", "fatal", "ready",
++					  "handover", "stop-ack";
++
++			clocks = <&xo_board>;
++			clock-names = "xo";
++
++			qcom,smem-states = <&adsp_smp2p_out 0>;
++			qcom,smem-state-names = "stop";
++
++			power-domains = <&rpmpd MSM8994_VDDCX>;
++			power-domain-names = "cx";
++
++			status = "disabled";
++
++			smd-edge {
++				interrupts = <GIC_SPI 156 IRQ_TYPE_EDGE_RISING>;
++				label = "lpass";
++				mboxes = <&apcs 8>;
++				qcom,smd-edge = <1>;
++				qcom,remote-pid = <2>;
++
++				apr {
++					compatible = "qcom,apr-v2";
++					qcom,smd-channels = "apr_audio_svc";
++					qcom,domain = <APR_DOMAIN_ADSP>;
++					#address-cells = <1>;
++					#size-cells = <0>;
++
++					service@3 {
++						reg = <APR_SVC_ADSP_CORE>;
++						compatible = "qcom,q6core";
++					};
++				};
++			};
++		};
+ 	};
+ 
+ 	timer: timer {

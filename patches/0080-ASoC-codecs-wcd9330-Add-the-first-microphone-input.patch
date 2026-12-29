@@ -1,0 +1,153 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: youngharold <youngharold@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 11:31:59 -0600
+Subject: [PATCH] ASoC: codecs: wcd9330: Add the first microphone input
+
+---
+ sound/soc/codecs/wcd9330.c | 38 ++++++++++++++++++++++++++++++++++++--
+ sound/soc/codecs/wcd9330.h |  1 +
+ 2 files changed, 37 insertions(+), 2 deletions(-)
+
+diff --git a/sound/soc/codecs/wcd9330.c b/sound/soc/codecs/wcd9330.c
+index d91462e0a..59cc29539 100644
+--- a/sound/soc/codecs/wcd9330.c
++++ b/sound/soc/codecs/wcd9330.c
+@@ -1107,6 +1107,9 @@ static const struct snd_kcontrol_new wcd9330_snd_controls[] = {
+ 			  -84, 40, digital_gain),
+ 	SOC_SINGLE_S8_TLV("DEC5 Volume", TOMTOM_A_CDC_TX1_VOL_CTL_GAIN + 8 * 4,
+ 			  -84, 40, digital_gain),
++	SOC_SINGLE_S8_TLV("DEC6 Volume", TOMTOM_A_CDC_TX1_VOL_CTL_GAIN + 8 * 5,
++			  -84, 40, digital_gain),
++	SOC_SINGLE_TLV("ADC1 Volume", TOMTOM_A_TX_1_GAIN, 2, 19, 0, analog_gain),
+ 	SOC_SINGLE_TLV("ADC2 Volume", TOMTOM_A_TX_2_GAIN, 2, 19, 0, analog_gain),
+ 	SOC_SINGLE_TLV("ADC3 Volume", TOMTOM_A_TX_3_GAIN, 2, 19, 0, analog_gain),
+ 	SOC_SINGLE_TLV("ADC4 Volume", TOMTOM_A_TX_4_GAIN, 2, 19, 0, analog_gain),
+@@ -1181,6 +1184,13 @@ static int wcd9330_codec_enable_adc(struct snd_soc_dapm_widget *w,
+ 	u8 clkdiv_mask, init, adc;
+ 
+ 	switch (w->reg) {
++	case TOMTOM_A_TX_1_GAIN:
++		test_reg = TOMTOM_A_TX_1_2_TEST_CTL;
++		clkdiv_reg = TOMTOM_A_TX_1_2_TXFE_CLKDIV;
++		clkdiv_mask = 0x0f;
++		init = BIT(7);
++		adc = 1;
++		break;
+ 	case TOMTOM_A_TX_2_GAIN:
+ 		test_reg = TOMTOM_A_TX_1_2_TEST_CTL;
+ 		clkdiv_reg = TOMTOM_A_TX_1_2_TXFE_CLKDIV;
+@@ -1236,6 +1246,9 @@ static void wcd9330_txfe_clkdiv_restore(struct wcd9330_codec *wcd)
+ 	u8 pending = wcd->txfe_pending;
+ 
+ 	wcd->txfe_pending = 0;
++	if (pending & BIT(1))
++		regmap_update_bits(wcd->regmap, TOMTOM_A_TX_1_2_TXFE_CLKDIV,
++				   0x0f, 0x05);
+ 	if (pending & BIT(2))
+ 		regmap_update_bits(wcd->regmap, TOMTOM_A_TX_1_2_TXFE_CLKDIV,
+ 				   0xf0, 0x50);
+@@ -1363,6 +1376,7 @@ static const struct snd_kcontrol_new aif1_cap_mixer[] = {
+ static const char * const dec3_mux_text[] = { "ZERO", "ADC4" };
+ static const char * const dec4_mux_text[] = { "ZERO", "ADC3" };
+ static const char * const dec5_mux_text[] = { "ZERO", "ADC2" };
++static const char * const dec6_mux_text[] = { "ZERO", "ADC1" };
+ static const unsigned int dec_mux_values[] = { 0, 2 };
+ 
+ static const struct soc_enum dec3_mux_enum =
+@@ -1377,6 +1391,10 @@ static const struct soc_enum dec5_mux_enum =
+ 	SOC_VALUE_ENUM_SINGLE(TOMTOM_A_CDC_CONN_TX_B2_CTL, 0, 0x3,
+ 			      ARRAY_SIZE(dec5_mux_text), dec5_mux_text,
+ 			      dec_mux_values);
++static const struct soc_enum dec6_mux_enum =
++	SOC_VALUE_ENUM_SINGLE(TOMTOM_A_CDC_CONN_TX_B2_CTL, 2, 0x3,
++			      ARRAY_SIZE(dec6_mux_text), dec6_mux_text,
++			      dec_mux_values);
+ 
+ static const struct snd_kcontrol_new dec3_mux =
+ 	SOC_DAPM_ENUM("DEC3 MUX Mux", dec3_mux_enum);
+@@ -1384,12 +1402,14 @@ static const struct snd_kcontrol_new dec4_mux =
+ 	SOC_DAPM_ENUM("DEC4 MUX Mux", dec4_mux_enum);
+ static const struct snd_kcontrol_new dec5_mux =
+ 	SOC_DAPM_ENUM("DEC5 MUX Mux", dec5_mux_enum);
++static const struct snd_kcontrol_new dec6_mux =
++	SOC_DAPM_ENUM("DEC6 MUX Mux", dec6_mux_enum);
+ 
+ /* 3.10 sb_tx7_to_tx10_mux_text: the decimators start at 8 */
+ static const char * const sb_tx7_mux_text[] = {
+-	"ZERO", "DEC3", "DEC4", "DEC5"
++	"ZERO", "DEC3", "DEC4", "DEC5", "DEC6"
+ };
+-static const unsigned int sb_tx7_mux_values[] = { 0, 10, 11, 12 };
++static const unsigned int sb_tx7_mux_values[] = { 0, 10, 11, 12, 13 };
+ 
+ static const struct soc_enum sb_tx7_mux_enum =
+ 	SOC_VALUE_ENUM_SINGLE(TOMTOM_A_CDC_CONN_TX_SB_B1_CTL + 6, 0, 0x1f,
+@@ -1489,6 +1509,7 @@ static const struct snd_soc_dapm_widget wcd9330_dapm_widgets[] = {
+ 			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU),
+ 	SND_SOC_DAPM_OUTPUT("EAR"),
+ 
++	SND_SOC_DAPM_INPUT("AMIC1"),
+ 	SND_SOC_DAPM_INPUT("AMIC2"),
+ 	SND_SOC_DAPM_INPUT("AMIC3"),
+ 	SND_SOC_DAPM_INPUT("AMIC4"),
+@@ -1505,6 +1526,10 @@ static const struct snd_soc_dapm_widget wcd9330_dapm_widgets[] = {
+ 			    wcd9330_codec_enable_micbias, SND_SOC_DAPM_POST_PMU),
+ 	SND_SOC_DAPM_SUPPLY("MIC BIAS3", TOMTOM_A_MICB_3_CTL, 7, 0,
+ 			    wcd9330_codec_enable_micbias, SND_SOC_DAPM_POST_PMU),
++	SND_SOC_DAPM_ADC_E("ADC1", NULL, TOMTOM_A_TX_1_GAIN, 7, 0,
++			   wcd9330_codec_enable_adc,
++			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
++			   SND_SOC_DAPM_POST_PMD),
+ 	SND_SOC_DAPM_ADC_E("ADC2", NULL, TOMTOM_A_TX_2_GAIN, 7, 0,
+ 			   wcd9330_codec_enable_adc,
+ 			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
+@@ -1532,6 +1557,10 @@ static const struct snd_soc_dapm_widget wcd9330_dapm_widgets[] = {
+ 			   &dec5_mux, wcd9330_codec_enable_dec,
+ 			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
+ 			   SND_SOC_DAPM_PRE_PMD | SND_SOC_DAPM_POST_PMD),
++	SND_SOC_DAPM_MUX_E("DEC6 MUX", TOMTOM_A_CDC_CLK_TX_CLK_EN_B1_CTL, 5, 0,
++			   &dec6_mux, wcd9330_codec_enable_dec,
++			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
++			   SND_SOC_DAPM_PRE_PMD | SND_SOC_DAPM_POST_PMD),
+ 	SND_SOC_DAPM_MUX("SLIM TX7 MUX", SND_SOC_NOPM, 0, 0, &sb_tx7_mux),
+ 	SND_SOC_DAPM_MUX("SLIM TX8 MUX", SND_SOC_NOPM, 0, 0, &sb_tx8_mux),
+ 	SND_SOC_DAPM_MIXER("AIF1_CAP Mixer", SND_SOC_NOPM, AIF1_CAP, 0,
+@@ -1621,6 +1650,7 @@ static const struct snd_soc_dapm_route wcd9330_audio_map[] = {
+ 	{ "MIC BIAS2", NULL, "CFILT2" },
+ 	{ "MIC BIAS3", NULL, "LDO_H" },
+ 	{ "MIC BIAS3", NULL, "CFILT3" },
++	{ "ADC1", NULL, "AMIC1" },
+ 	{ "ADC2", NULL, "AMIC2" },
+ 	{ "ADC3", NULL, "AMIC3" },
+ 	{ "ADC4", NULL, "AMIC4" },
+@@ -1630,14 +1660,18 @@ static const struct snd_soc_dapm_route wcd9330_audio_map[] = {
+ 	{ "DEC4 MUX", NULL, "CDC_CONN" },
+ 	{ "DEC5 MUX", "ADC2", "ADC2" },
+ 	{ "DEC5 MUX", NULL, "CDC_CONN" },
++	{ "DEC6 MUX", "ADC1", "ADC1" },
++	{ "DEC6 MUX", NULL, "CDC_CONN" },
+ 	{ "SLIM TX7 MUX", "DEC3", "DEC3 MUX" },
+ 	{ "SLIM TX7 MUX", "DEC4", "DEC4 MUX" },
+ 	{ "SLIM TX7 MUX", "DEC5", "DEC5 MUX" },
++	{ "SLIM TX7 MUX", "DEC6", "DEC6 MUX" },
+ 	{ "SLIM TX7 MUX", NULL, "TX_I2S_CLK" },
+ 	{ "AIF1_CAP Mixer", "SLIM TX7", "SLIM TX7 MUX" },
+ 	{ "SLIM TX8 MUX", "DEC3", "DEC3 MUX" },
+ 	{ "SLIM TX8 MUX", "DEC4", "DEC4 MUX" },
+ 	{ "SLIM TX8 MUX", "DEC5", "DEC5 MUX" },
++	{ "SLIM TX8 MUX", "DEC6", "DEC6 MUX" },
+ 	{ "SLIM TX8 MUX", NULL, "TX_I2S_CLK" },
+ 	{ "AIF1_CAP Mixer", "SLIM TX8", "SLIM TX8 MUX" },
+ 	{ "AIF1 CAP", NULL, "AIF1_CAP Mixer" },
+diff --git a/sound/soc/codecs/wcd9330.h b/sound/soc/codecs/wcd9330.h
+index 2347b8418..3ae5ed4b8 100644
+--- a/sound/soc/codecs/wcd9330.h
++++ b/sound/soc/codecs/wcd9330.h
+@@ -43,6 +43,7 @@
+ #define TOMTOM_A_MICB_CFILT_3_VAL		0x135
+ #define TOMTOM_A_MICB_3_CTL			0x137
+ #define TOMTOM_A_MICB_3_INT_RBIAS		0x138
++#define TOMTOM_A_TX_1_GAIN			0x153
+ #define TOMTOM_A_TX_2_GAIN			0x155
+ #define TOMTOM_A_TX_1_2_TEST_CTL		0x158
+ #define TOMTOM_A_TX_1_2_TXFE_CLKDIV		0x15a

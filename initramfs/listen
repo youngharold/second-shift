@@ -2,27 +2,39 @@
 # listen [SECONDS]   one sentence through this phone's microphone, as text
 #
 # It waits up to 8 seconds for somebody to speak, and ends at the first pause, or
-# after SECONDS (40). Exit code 3: nobody spoke, 4: nothing here can understand speech.
+# after SECONDS (3 or more, or else 40). Exit code 1: no sound, 3: nobody spoke,
+# 4: nothing here can understand speech.
 # Descriptor 3, if there is one, gets a word for the sign on the screen: ready,
 # speech, thinking, rest. The sound goes through a pipe and is never written down.
+# Whatever ends this program ends the microphone, too.
 # tools/put-hear.sh brings the program and its model.
 export PATH=/bin
-from=/data/hear; p=/tmp/hear/hear
+from=/data/hear; p=/tmp/hear/hear; lock=/tmp/listen.lock
+most=${1:-40}; [ "$most" -gt 2 ] 2>/dev/null || most=40
+wait=8; [ "$most" -gt 9 ] || wait=$((most - 2))      # so long for the first word
 [ -s $from/sums ] || { echo "nothing here can understand speech" >&2; exit 4; }
 # Nothing can be run from the storage itself, so it runs from memory
 if [ ! -x $p ]; then
-    mkdir -p /tmp/hear && cp $from/hear $p.new || exit 1
-    [ "$(sha256sum $p.new | cut -c1-64)" = "$(awk '$2 == "hear" {print $1}' $from/sums)" ] || { rm -f $p.new; echo "the program is damaged" >&2; exit 1; }
-    chmod 755 $p.new && mv $p.new $p
+    mkdir -p /tmp/hear && cp $from/hear $p.$$ || exit 1
+    [ "$(sha256sum $p.$$ | cut -c1-64)" = "$(awk '$2 == "hear" {print $1}' $from/sums)" ] || { rm -f $p.$$; echo "the program is damaged" >&2; exit 1; }
+    chmod 755 $p.$$ && mv $p.$$ $p
 fi
 signs=; [ -e /proc/self/fd/3 ] && signs="-s 3"
-trap 'sound off' EXIT
+all=
+end() {
+    trap '' INT TERM HUP
+    [ -z "$all" ] || { kill $(jobs -p) 2>/dev/null; kill $all 2>/dev/null; wait; }
+    [ "$(readlink $lock)" != $$ ] || rm -f $lock
+}
+trap end EXIT
 trap 'exit 1' INT TERM HUP
+# One after the other: the one before may still put the microphone away
+until ln -s $$ $lock 2>/dev/null; do
+    o=$(readlink $lock) && [ -n "$o" ] && ! kill -0 "$o" 2>/dev/null && [ "$(readlink $lock)" = "$o" ] && rm -f $lock
+    sleep 0.05
+done
 # The microphone starts while the model is still being read. A pipe holds two seconds
-# of sound, so the first words are not lost
-rm -f /tmp/hear/no-sound
-{ sound on && exec mic -g 15 -s "${1:-40}"; echo 1 >/tmp/hear/no-sound; } |
-    $p -m $from -w $from/words.txt -1 -g 8 $signs
-r=$?
-[ ! -e /tmp/hear/no-sound ] || exit 1
-exit $r
+# of sound, so the first words are not lost. It runs behind, because a signal must
+# not have to wait for its end. mic is a child of this one, and ends with it
+{ sound && exec mic -g 15 -s "$most"; } | $p -m $from -w $from/words.txt -1 -g $wait $signs &
+all=$!; wait $all

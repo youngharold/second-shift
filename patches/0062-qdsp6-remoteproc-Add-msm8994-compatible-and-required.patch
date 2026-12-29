@@ -1,0 +1,277 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sonic011gamer <efimgirjeu@gmail.com>
+Date: Mon, 7 Sep 2026 23:37:03 +0300
+Subject: [PATCH] qdsp6/remoteproc: Add msm8994 compatible and required code
+ for ADSP
+
+---
+ .../bindings/remoteproc/qcom,adsp.yaml        |   1 +
+ drivers/remoteproc/qcom_q6v5_pas.c            |   1 +
+ sound/soc/qcom/qdsp6/q6afe.c                  | 119 +++++++++++++++++-
+ sound/soc/qcom/qdsp6/q6afe.h                  |  15 +++
+ sound/soc/qcom/qdsp6/q6asm-dai.c              |  36 ++++++
+ 5 files changed, 171 insertions(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml b/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
+index 7e8ecae8e..ce5043014 100644
+--- a/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
++++ b/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
+@@ -19,6 +19,7 @@ properties:
+       - qcom,msm8226-adsp-pil
+       - qcom,msm8953-adsp-pil
+       - qcom,msm8974-adsp-pil
++      - qcom,msm8994-adsp-pil
+       - qcom,msm8996-adsp-pil
+       - qcom,msm8996-slpi-pil
+       - qcom,msm8998-adsp-pas
+diff --git a/drivers/remoteproc/qcom_q6v5_pas.c b/drivers/remoteproc/qcom_q6v5_pas.c
+index e7dfad27e..6aef28710 100644
+--- a/drivers/remoteproc/qcom_q6v5_pas.c
++++ b/drivers/remoteproc/qcom_q6v5_pas.c
+@@ -2002,6 +2002,7 @@ static const struct of_device_id qcom_pas_of_match[] = {
+ 	{ .compatible = "qcom,msm8226-adsp-pil", .data = &msm8996_adsp_resource },
+ 	{ .compatible = "qcom,msm8953-adsp-pil", .data = &msm8996_adsp_resource },
+ 	{ .compatible = "qcom,msm8974-adsp-pil", .data = &msm8996_adsp_resource },
++	{ .compatible = "qcom,msm8994-adsp-pil", .data = &adsp_resource_init },
+ 	{ .compatible = "qcom,msm8996-adsp-pil", .data = &msm8996_adsp_resource },
+ 	{ .compatible = "qcom,msm8996-slpi-pil", .data = &msm8996_slpi_resource_init },
+ 	{ .compatible = "qcom,msm8998-adsp-pas", .data = &msm8996_adsp_resource },
+diff --git a/sound/soc/qcom/qdsp6/q6afe.c b/sound/soc/qcom/qdsp6/q6afe.c
+index 4f7b706c7..b52beaded 100644
+--- a/sound/soc/qcom/qdsp6/q6afe.c
++++ b/sound/soc/qcom/qdsp6/q6afe.c
+@@ -34,7 +34,11 @@
+ #define AFE_MODULE_AUDIO_DEV_INTERFACE	0x0001020C
+ #define AFE_MODULE_TDM			0x0001028A
+ 
++#define AFE_MODULE_CDC_DEV_CFG			0x00010234
+ #define AFE_PARAM_ID_CDC_SLIMBUS_SLAVE_CFG 0x00010235
++#define AFE_PARAM_ID_CDC_REG_CFG		0x00010236
++#define AFE_PARAM_ID_CDC_REG_CFG_INIT		0x00010237
++#define AFE_MAX_CDC_REGISTERS_TO_CONFIG		20
+ #define AFE_PARAM_ID_USB_AUDIO_DEV_PARAMS    0x000102A5
+ #define AFE_PARAM_ID_USB_AUDIO_DEV_LPCM_FMT 0x000102AA
+ 
+@@ -386,6 +390,7 @@
+ #define AFE_CMD_RESP_AVAIL	0
+ #define AFE_CMD_RESP_NONE	1
+ #define AFE_CLK_TOKEN		1024
++#define AFE_CDC_CFG_TOKEN	1025
+ 
+ struct q6afe {
+ 	struct apr_device *apr;
+@@ -424,6 +429,29 @@ struct afe_svc_cmd_set_param {
+ 	uint32_t mem_map_handle;
+ } __packed;
+ 
++/* 3.10 include/sound/apr_audio-v2.h — AFE_MODULE_CDC_DEV_CFG payloads */
++struct afe_param_cdc_slimbus_slave_cfg {
++	u32 minor_version;
++	u32 device_enum_addr_lsw;
++	u32 device_enum_addr_msw;
++	u16 tx_slave_port_offset;
++	u16 rx_slave_port_offset;
++} __packed;
++
++struct afe_param_cdc_reg_cfg {
++	u32 minor_version;
++	u32 reg_logical_addr;
++	u32 reg_field_type;
++	u32 reg_field_bit_mask;
++	u16 reg_bit_width;
++	u16 reg_offset_scale;
++} __packed;
++
++struct afe_param_cdc_reg_cfg_payload {
++	struct afe_port_param_data_v2 common;
++	struct afe_param_cdc_reg_cfg reg_cfg;
++} __packed;
++
+ struct afe_port_cmd_set_param_v2 {
+ 	u16 port_id;
+ 	u16 payload_size;
+@@ -1033,7 +1061,8 @@ static int q6afe_callback(struct apr_device *adev, const struct apr_resp_pkt *da
+ 				port->result = *res;
+ 				wake_up(&port->wait);
+ 				kref_put(&port->refcount, q6afe_port_free);
+-			} else if (hdr->token == AFE_CLK_TOKEN) {
++			} else if (hdr->token == AFE_CLK_TOKEN ||
++				   hdr->token == AFE_CDC_CFG_TOKEN) {
+ 				afe->result = *res;
+ 				wake_up(&afe->wait);
+ 			}
+@@ -1260,6 +1289,94 @@ int q6afe_set_lpass_clock(struct device *dev, int clk_id, int attri,
+ }
+ EXPORT_SYMBOL_GPL(q6afe_set_lpass_clock);
+ 
++/*
++ * 3.10 afe_send_slimbus_slave_cfg / afe_init_cdc_reg_config /
++ * afe_send_codec_reg_config. Service-level AFE_SVC_CMD_SET_PARAM
++ * on AFE_MODULE_CDC_DEV_CFG. msm8994.c msm_afe_set_config sends
++ * these before any SLIMBUS_0_RX playback.
++ */
++int q6afe_cdc_slimbus_slave_cfg(struct device *dev, u32 enum_lsw, u32 enum_msw,
++				u16 tx_port_offset, u16 rx_port_offset)
++{
++	struct q6afe *afe = dev_get_drvdata(dev->parent);
++	struct afe_param_cdc_slimbus_slave_cfg cfg = {
++		.minor_version = 1,
++		.device_enum_addr_lsw = enum_lsw,
++		.device_enum_addr_msw = enum_msw,
++		.tx_slave_port_offset = tx_port_offset,
++		.rx_slave_port_offset = rx_port_offset,
++	};
++
++	return q6afe_set_param(afe, NULL, &cfg, AFE_PARAM_ID_CDC_SLIMBUS_SLAVE_CFG,
++			       AFE_MODULE_CDC_DEV_CFG, sizeof(cfg),
++			       AFE_CDC_CFG_TOKEN);
++}
++EXPORT_SYMBOL_GPL(q6afe_cdc_slimbus_slave_cfg);
++
++int q6afe_cdc_reg_cfg_init(struct device *dev)
++{
++	struct q6afe *afe = dev_get_drvdata(dev->parent);
++
++	u32 dummy = 0;
++
++	return q6afe_set_param(afe, NULL, &dummy, AFE_PARAM_ID_CDC_REG_CFG_INIT,
++			       AFE_MODULE_CDC_DEV_CFG, 0, AFE_CDC_CFG_TOKEN);
++}
++EXPORT_SYMBOL_GPL(q6afe_cdc_reg_cfg_init);
++
++int q6afe_cdc_reg_cfg(struct device *dev, const struct q6afe_cdc_reg_cfg *regs,
++		      unsigned int nregs)
++{
++	struct q6afe *afe = dev_get_drvdata(dev->parent);
++	struct afe_svc_cmd_set_param *param;
++	struct afe_param_cdc_reg_cfg_payload *reg_data;
++	struct apr_pkt *pkt;
++	unsigned int i;
++	int ret, pkt_size, payload_size;
++
++	if (!regs || !nregs || nregs > AFE_MAX_CDC_REGISTERS_TO_CONFIG)
++		return -EINVAL;
++
++	payload_size = sizeof(*reg_data) * nregs;
++	pkt_size = APR_HDR_SIZE + sizeof(*param) + payload_size;
++
++	void *p __free(kfree) = kzalloc(pkt_size, GFP_KERNEL);
++	if (!p)
++		return -ENOMEM;
++
++	pkt = p;
++	param = p + APR_HDR_SIZE;
++	reg_data = p + APR_HDR_SIZE + sizeof(*param);
++
++	pkt->hdr.hdr_field = APR_HDR_FIELD(APR_MSG_TYPE_SEQ_CMD,
++					   APR_HDR_LEN(APR_HDR_SIZE),
++					   APR_PKT_VER);
++	pkt->hdr.pkt_size = pkt_size;
++	pkt->hdr.src_port = 0;
++	pkt->hdr.dest_port = 0;
++	pkt->hdr.token = AFE_CDC_CFG_TOKEN;
++	pkt->hdr.opcode = AFE_SVC_CMD_SET_PARAM;
++
++	param->payload_size = payload_size;
++	for (i = 0; i < nregs; i++) {
++		reg_data[i].common.module_id = AFE_MODULE_CDC_DEV_CFG;
++		reg_data[i].common.param_id = AFE_PARAM_ID_CDC_REG_CFG;
++		reg_data[i].common.param_size = sizeof(reg_data[i].reg_cfg);
++		reg_data[i].reg_cfg.minor_version = 1;
++		reg_data[i].reg_cfg.reg_logical_addr = regs[i].reg_logical_addr;
++		reg_data[i].reg_cfg.reg_field_type = regs[i].reg_field_type;
++		reg_data[i].reg_cfg.reg_field_bit_mask = regs[i].reg_field_bit_mask;
++		reg_data[i].reg_cfg.reg_bit_width = regs[i].reg_bit_width;
++		reg_data[i].reg_cfg.reg_offset_scale = regs[i].reg_offset_scale;
++	}
++
++	ret = afe_apr_send_pkt(afe, pkt, NULL, AFE_SVC_CMD_SET_PARAM);
++	if (ret)
++		dev_err(afe->dev, "AFE_PARAM_ID_CDC_REG_CFG failed %d\n", ret);
++	return ret;
++}
++EXPORT_SYMBOL_GPL(q6afe_cdc_reg_cfg);
++
+ int q6afe_port_set_sysclk(struct q6afe_port *port, int clk_id,
+ 			  int clk_src, int clk_root,
+ 			  unsigned int freq, int dir)
+diff --git a/sound/soc/qcom/qdsp6/q6afe.h b/sound/soc/qcom/qdsp6/q6afe.h
+index 0b8c3ec13..6884805ea 100644
+--- a/sound/soc/qcom/qdsp6/q6afe.h
++++ b/sound/soc/qcom/qdsp6/q6afe.h
+@@ -268,6 +268,21 @@ int q6afe_port_set_sysclk(struct q6afe_port *port, int clk_id,
+ 			  unsigned int freq, int dir);
+ int q6afe_set_lpass_clock(struct device *dev, int clk_id, int attri,
+ 			  int clk_root, unsigned int freq);
++
++/* 3.10 afe_param_cdc_reg_cfg fields sent via AFE_PARAM_ID_CDC_REG_CFG */
++struct q6afe_cdc_reg_cfg {
++	u32 reg_logical_addr;
++	u32 reg_field_type;
++	u32 reg_field_bit_mask;
++	u16 reg_bit_width;
++	u16 reg_offset_scale;
++};
++
++int q6afe_cdc_slimbus_slave_cfg(struct device *dev, u32 enum_lsw, u32 enum_msw,
++				u16 tx_port_offset, u16 rx_port_offset);
++int q6afe_cdc_reg_cfg_init(struct device *dev);
++int q6afe_cdc_reg_cfg(struct device *dev, const struct q6afe_cdc_reg_cfg *regs,
++		      unsigned int nregs);
+ int q6afe_vote_lpass_core_hw(struct device *dev, uint32_t hw_block_id,
+ 			     const char *client_name, uint32_t *client_handle);
+ int q6afe_unvote_lpass_core_hw(struct device *dev, uint32_t hw_block_id,
+diff --git a/sound/soc/qcom/qdsp6/q6asm-dai.c b/sound/soc/qcom/qdsp6/q6asm-dai.c
+index 173d947cc..064f7896e 100644
+--- a/sound/soc/qcom/qdsp6/q6asm-dai.c
++++ b/sound/soc/qcom/qdsp6/q6asm-dai.c
+@@ -17,6 +17,8 @@
+ #include <asm/div64.h>
+ #include <asm/dma.h>
+ #include <linux/dma-mapping.h>
++#include <linux/of_reserved_mem.h>
++#include <linux/firmware/qcom/qcom_scm.h>
+ #include <sound/pcm_params.h>
+ #include "q6asm.h"
+ #include "q6routing.h"
+@@ -1318,6 +1320,40 @@ static int q6asm_dai_probe(struct platform_device *pdev)
+ 	else
+ 		pdata->sid = args.args[0] & SID_MASK_DEFAULT;
+ 
++	rc = of_reserved_mem_device_init(dev);
++	if (rc && rc != -ENODEV) {
++		dev_err(dev, "reserved-mem init failed: %d\n", rc);
++		return rc;
++	}
++
++	/*
++	 * Optional PIL shared-heap unlock (qcom,proc-id). ADSP must
++	 * be allowed to DMA the audio CMA; this is SVC PIL cmd 0xB.
++	 */
++	if (!rc) {
++		struct resource aheap;
++		u32 proc_id;
++
++		rc = of_reserved_mem_region_to_resource(node, 0, &aheap);
++		if (!rc && !of_property_read_u32(node, "qcom,proc-id",
++						 &proc_id)) {
++			rc = qcom_scm_pil_shared_heap(aheap.start,
++						      resource_size(&aheap),
++						      proc_id);
++			if (rc) {
++				dev_err(dev,
++					"shared-heap unlock failed: %d\n", rc);
++				return rc;
++			}
++			dev_info(dev,
++				 "shared-heap unlock %#llx/%#llx proc=%u\n",
++				 (unsigned long long)aheap.start,
++				 (unsigned long long)resource_size(&aheap),
++				 proc_id);
++		}
++		rc = 0;
++	}
++
+ 	dev_set_drvdata(dev, pdata);
+ 
+ 	rc = of_q6asm_parse_dai_data(dev, pdata);

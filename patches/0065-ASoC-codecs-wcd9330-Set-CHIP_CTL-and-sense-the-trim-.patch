@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: davigamer987 <davimarchesiprimo@gmail.com>
+Date: Fri, 13 Nov 2026 13:53:50 +0100
+Subject: [PATCH] ASoC: codecs: wcd9330: Set CHIP_CTL and sense the trim fuses
+ at probe
+
+The 3.10 driver writes 0x02 to CHIP_CTL (9.6 MHz MCLK, the other bits
+clear) where this one only changed the MCLK field and left the reset
+value 0x3a, and it has the codec sense its trim fuses (QFUSE_CTL) before
+anything else. Without them the codec never reads its SLIMbus RX ports.
+Do both at probe.
+
+Assisted-by: LLM
+---
+ sound/soc/codecs/wcd9330.c | 8 +++++++-
+ sound/soc/codecs/wcd9330.h | 2 ++
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/sound/soc/codecs/wcd9330.c b/sound/soc/codecs/wcd9330.c
+index f3be25569..889fbd198 100644
+--- a/sound/soc/codecs/wcd9330.c
++++ b/sound/soc/codecs/wcd9330.c
+@@ -1561,7 +1561,13 @@ static int wcd9330_codec_probe(struct snd_soc_component *component)
+ 		return ret;
+ 
+ 	/* 3.10 tomtom_codec_probe: 9.6 MHz in CHIP_CTL[2:1] */
+-	snd_soc_component_update_bits(component, TOMTOM_A_CHIP_CTL, 0x06, 0x02);
++	snd_soc_component_write(component, TOMTOM_A_CHIP_CTL, 0x02);
++
++	/* 3.10 tomtom_enable_qfuse_sensing: load the factory trims */
++	snd_soc_component_write(component, TOMTOM_A_QFUSE_CTL, 0x03);
++	usleep_range(5000, 5500);
++	if ((snd_soc_component_read(component, TOMTOM_A_QFUSE_STATUS) & 0x03) != 0x03)
++		dev_warn(component->dev, "QFUSE sensing did not complete\n");
+ 	wcd9330_codec_init_reg(component);
+ 
+ 	/* 3.10 irq_init: all sources masked until set_jack unmasks JACK_SWITCH */
+diff --git a/sound/soc/codecs/wcd9330.h b/sound/soc/codecs/wcd9330.h
+index c4fe7344d..fa6708184 100644
+--- a/sound/soc/codecs/wcd9330.h
++++ b/sound/soc/codecs/wcd9330.h
+@@ -20,6 +20,8 @@
+ #define TOMTOM_A_CHIP_ID_BYTE_2			0x006
+ #define TOMTOM_A_CHIP_ID_BYTE_3			0x007
+ #define TOMTOM_A_CDC_CTL				0x034
++#define TOMTOM_A_QFUSE_CTL			0x028
++#define TOMTOM_A_QFUSE_STATUS		0x029
+ #define TOMTOM_A_LEAKAGE_CTL			0x03c
+ 
+ #define TOMTOM_A_INTR_MODE			0x090

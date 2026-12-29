@@ -258,6 +258,25 @@ It takes two watchdogs. The counter of the one in the chip stands still while al
 
 `tools/work-test.sh` repeats these.
 
+## December 29, 2026: the microphones
+The processor for sound, the chip behind it and the three microphones work. Power is of the whole phone, from its battery, without Wi-Fi and with a dark screen, 5 to 7 readings each.
+
+| Test | Result |
+| --- | --- |
+| Sound processor never started | 717 to 788 mW |
+| Started, nobody listens | 836 to 848 mW |
+| Started and stopped again | **1389 to 1715 mW**, in seven tries and four ways to stop it |
+| The sound chip and its bus taken away while the processor runs | no difference |
+| From nothing to the first sound | 0.4 s |
+| Quiet room, microphones 1, 3 and 4 | -47.5, -54.6 and -53 dB at the middle gain, and 1.5 dB for each step of it |
+| Start screen killed while the microphone is on | the microphone is off 0.2 s later, when looked at first |
+| Two naps, then the microphone | works |
+| 18 sentences from recordings, as text | 17 word for word, 0.35 s of work for one second of speech, 184 MB |
+
+So the processor starts when somebody speaks for the first time, and is not stopped any more. What takes the power after a stop is not known. A likely reason: nobody takes back what that processor had last asked the power controller for.
+
+A mistake on the way: the memory mover of the sound bus was described with the register plan of a younger chip. The first access went to a place that does not exist, and the phone hung until its watchdog started it again.
+
 ## December 28, 2026: first start
 | Test | Result |
 | --- | --- |

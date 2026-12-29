@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/prctl.h>
 #include <unistd.h>
 
 static int card = -1;
@@ -169,6 +170,10 @@ int main(int argc, char **argv)
 	sigaction(SIGTERM, &a, NULL);
 	sigaction(SIGHUP, &a, NULL);
 	signal(SIGPIPE, SIG_IGN);
+	/* Whoever started this and is gone, however that came, listens no more */
+	prctl(PR_SET_PDEATHSIG, SIGTERM);
+	if (getppid() == 1)
+		return 1;
 
 	unsigned int piece = 480;		/* 30 ms. The sound processor takes only steps of 480 */
 	static short b[480];
@@ -212,7 +217,8 @@ int main(int argc, char **argv)
 			/* 0 dB is the loudest that fits into 16 bits */
 			printf("%6.2f s  %6.1f dB  peak %5.0f  middle %5.0f\n", (double)got / rate,
 			       10 * log10((power > 1e-9 ? power : 1e-9) / (32768.0 * 32768.0)), peak, middle);
-			fflush(stdout);
+			if (fflush(stdout))
+				over = 1;
 			sum = square = peak = n = 0;
 		}
 	}

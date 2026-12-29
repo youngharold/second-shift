@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: davigamer987 <davimarchesiprimo@gmail.com>
+Date: Tue, 24 Nov 2026 14:27:31 +0100
+Subject: [PATCH] ASoC: qdsp6: q6asm-dai: Grant the shared heap once per boot
+
+When the ADSP restarts, its APR services and with them this component go
+away and come back. The probe called the secure world again to grant the
+audio heap to the ADSP. That fails with -EINVAL, the grant from the first
+probe still being in force, so the component and the whole sound card
+never came back.
+
+Remember the heap granted and skip the call for it on a later probe.
+The earlier grant outlives the ADSP restart.
+
+Assisted-by: LLM
+---
+ sound/soc/qcom/qdsp6/q6asm-dai.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/sound/soc/qcom/qdsp6/q6asm-dai.c b/sound/soc/qcom/qdsp6/q6asm-dai.c
+index 064f7896e..39ff39165 100644
+--- a/sound/soc/qcom/qdsp6/q6asm-dai.c
++++ b/sound/soc/qcom/qdsp6/q6asm-dai.c
+@@ -1302,6 +1302,13 @@ static int of_q6asm_parse_dai_data(struct device *dev,
+ 	return 0;
+ }
+ 
++/*
++ * The heap granted to the ADSP by the secure world, once per boot: the grant
++ * outlives an ADSP restart, and asking again for the same heap then fails.
++ */
++static phys_addr_t q6asm_granted_heap;
++static size_t q6asm_granted_heap_size;
++
+ static int q6asm_dai_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -1335,8 +1342,11 @@ static int q6asm_dai_probe(struct platform_device *pdev)
+ 		u32 proc_id;
+ 
+ 		rc = of_reserved_mem_region_to_resource(node, 0, &aheap);
+-		if (!rc && !of_property_read_u32(node, "qcom,proc-id",
+-						 &proc_id)) {
++		if (!rc && aheap.start == q6asm_granted_heap &&
++		    resource_size(&aheap) == q6asm_granted_heap_size) {
++			dev_dbg(dev, "shared heap already granted\n");
++		} else if (!rc && !of_property_read_u32(node, "qcom,proc-id",
++							&proc_id)) {
+ 			rc = qcom_scm_pil_shared_heap(aheap.start,
+ 						      resource_size(&aheap),
+ 						      proc_id);
+@@ -1345,6 +1355,8 @@ static int q6asm_dai_probe(struct platform_device *pdev)
+ 					"shared-heap unlock failed: %d\n", rc);
+ 				return rc;
+ 			}
++			q6asm_granted_heap = aheap.start;
++			q6asm_granted_heap_size = resource_size(&aheap);
+ 			dev_info(dev,
+ 				 "shared-heap unlock %#llx/%#llx proc=%u\n",
+ 				 (unsigned long long)aheap.start,

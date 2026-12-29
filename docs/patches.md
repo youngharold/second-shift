@@ -62,3 +62,27 @@ They go on top of Linux 7.4 and the 20 patches of [angler-mainline](https://gith
 | [0057](../patches/0057-drm-msm-mdp5-Switch-everything-up-to-the-panel-off-b.patch) | this project | drm/msm/mdp5: Switch everything up to the panel off between two pictures |
 | [0058](../patches/0058-arm64-dts-qcom-msm8994-Add-the-SPI-side-of-BLSP1-QUP.patch) | this project | arm64: dts: qcom: msm8994: Add the SPI side of BLSP1 QUP5 |
 | [0059](../patches/0059-arm64-dts-qcom-angler-Add-the-sensor-hub.patch) | this project | arm64: dts: qcom: angler: Add the sensor hub |
+| [0060](../patches/0060-arm64-dts-qcom-angler-Add-the-audio-processor-and-it.patch) | this project | arm64: dts: qcom: angler: Add the audio processor and its bus |
+| [0061](../patches/0061-arm64-dts-qcom-angler-Name-the-sound-chip-on-its-bus.patch) | this project | arm64: dts: qcom: angler: Name the sound chip on its bus |
+| [0062](../patches/0062-qdsp6-remoteproc-Add-msm8994-compatible-and-required.patch) | sonic011gamer | qdsp6/remoteproc: Add msm8994 compatible and required code for ADSP |
+| [0063](../patches/0063-codecs-Add-WCD9330-codec.patch) | sonic011gamer | codecs: Add WCD9330 codec. |
+| [0064](../patches/0064-sound-soc-Add-SoC-Machine-driver-for-MSM8994-boards.patch) | sonic011gamer | sound/soc: Add SoC Machine driver for MSM8994 boards |
+| [0065](../patches/0065-ASoC-codecs-wcd9330-Set-CHIP_CTL-and-sense-the-trim-.patch) | davigamer987 | ASoC: codecs: wcd9330: Set CHIP_CTL and sense the trim fuses at probe |
+| [0066](../patches/0066-ASoC-codecs-wcd9330-Add-class-AB-headphone-amplifier.patch) | davigamer987 | ASoC: codecs: wcd9330: Add class AB headphone amplifiers |
+| [0067](../patches/0067-ASoC-codecs-wcd9330-Connect-the-RX-ports-once-the-in.patch) | davigamer987 | ASoC: codecs: wcd9330: Connect the RX ports once the interpolators run |
+| [0068](../patches/0068-ASoC-codecs-wcd9330-Add-the-earpiece.patch) | davigamer987 | ASoC: codecs: wcd9330: Add the earpiece |
+| [0069](../patches/0069-ASoC-qcom-msm8994-Power-the-back-ends-down-without-d.patch) | davigamer987 | ASoC: qcom: msm8994: Power the back ends down without delay |
+| [0070](../patches/0070-ASoC-codecs-wcd9330-Add-the-microphones.patch) | davigamer987 | ASoC: codecs: wcd9330: Add the microphones |
+| [0071](../patches/0071-ASoC-codecs-wcd9330-Fix-the-range-of-the-RX-digital-.patch) | davigamer987 | ASoC: codecs: wcd9330: Fix the range of the RX digital volumes |
+| [0072](../patches/0072-ASoC-qcom-msm8994-Use-one-channel-on-the-SLIMbus-cap.patch) | davigamer987 | ASoC: qcom: msm8994: Use one channel on the SLIMbus capture back end |
+| [0073](../patches/0073-ASoC-qdsp6-q6asm-dai-Grant-the-shared-heap-once-per-.patch) | davigamer987 | ASoC: qdsp6: q6asm-dai: Grant the shared heap once per boot |
+| [0074](../patches/0074-ASoC-codecs-wcd9330-Stop-reporting-to-the-jack-when-.patch) | davigamer987 | ASoC: codecs: wcd9330: Stop reporting to the jack when the card goes |
+| [0075](../patches/0075-ASoC-codecs-wcd9330-Follow-the-SLIMbus-going-down-an.patch) | davigamer987 | ASoC: codecs: wcd9330: Follow the SLIMbus going down and up |
+| [0076](../patches/0076-ASoC-codecs-wcd9330-Add-the-SLIM-TX8-capture-path.patch) | davigamer987 | ASoC: codecs: wcd9330: Add the SLIM TX8 capture path |
+| [0077](../patches/0077-ASoC-codecs-wcd9330-Program-the-digital-volumes-as-s.patch) | davigamer987 | ASoC: codecs: wcd9330: Program the digital volumes as signed gains |
+| [0078](../patches/0078-ASoC-codecs-wcd9330-Add-the-IIR-filters.patch) | davigamer987 | ASoC: codecs: wcd9330: Add the IIR filters |
+| [0079](../patches/0079-firmware-qcom-scm-Let-the-audio-processor-use-a-piec.patch) | sonic011gamer | firmware: qcom: scm: Let the audio processor use a piece of memory |
+| [0080](../patches/0080-ASoC-codecs-wcd9330-Add-the-first-microphone-input.patch) | this project | ASoC: codecs: wcd9330: Add the first microphone input |
+| [0081](../patches/0081-arm64-dts-qcom-angler-Describe-the-sound-chip-and-it.patch) | this project | arm64: dts: qcom: angler: Describe the sound chip and its microphones |
+| [0082](../patches/0082-ASoC-qcom-msm8994-Make-a-new-jack-each-time-the-card.patch) | davigamer987 | ASoC: qcom: msm8994: Make a new jack each time the card binds |
+| [0083](../patches/0083-ASoC-qcom-msm8994-Let-userspace-pick-1-or-2-SLIMBUS_.patch) | davigamer987 | ASoC: qcom: msm8994: Let userspace pick 1 or 2 SLIMBUS_0_TX channels |
