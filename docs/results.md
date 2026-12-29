@@ -277,6 +277,23 @@ So the processor starts when somebody speaks for the first time, and is not stop
 
 A mistake on the way: the memory mover of the sound bus was described with the register plan of a younger chip. The first access went to a place that does not exist, and the phone hung until its watchdog started it again.
 
+## December 29, 2026: small programs
+Somebody types what they need, and an AI at home writes a small program for it, see [the start screen](https://github.com/youngharold/bytesos/blob/main/docs/programs.md). Each step of a program runs in a locked room. These are measured on the phone.
+
+| Test | Result |
+| --- | --- |
+| From the last letter to the program on the screen, with a model of 35 billion parameters on a computer at home | 15 to 60 s |
+| One step of a program | about 1 ms |
+| A program that never ends | stopped after 0.4 s |
+| A program that takes all memory | stopped after 0.6 s |
+| A program that has broken out of its language: files, network, other programs, rights | nothing works |
+| Pressed, and half a second later the phone's work ends as before a restart | the press is kept |
+| Pressed, and the start screen is killed | at most the last few seconds are lost |
+| Drawing a page on which one digit has changed | 5 ms instead of 57, because only the changed squares are drawn and compared |
+| Power with the first page on the screen | 0.85 to 0.91 W |
+| Power with a program that stands still | 0.86 W |
+| Power with a program that changes each second | 0.87 to 1.08 W |
+
 ## December 28, 2026: first start
 | Test | Result |
 | --- | --- |

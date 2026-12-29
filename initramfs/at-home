@@ -96,5 +96,6 @@ while sleep 60; do
     write /data/patience $patience; write /data/starts 0
     echo "no internet, starting again" >/tmp/watch/leaving
     i=0; until [ -e /tmp/watch/said-goodbye ] || [ $i -ge 14 ]; do sleep 1; i=$((i + 1)); done
+    killall start; sleep 1 # it writes down what has just been pressed
     sync; reboot -f
 done

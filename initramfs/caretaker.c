@@ -175,6 +175,8 @@ static void goodbye(const char *why, const char *what)
 	}
 }
 
+static void jobs_end(void);
+
 static void leave(int how, const char *why)
 {
 	const char *what = how == RB_POWER_OFF ? "switching off" :
@@ -185,6 +187,7 @@ static void leave(int how, const char *why)
 	if (testing)
 		exit(how == RB_POWER_OFF ? 11 : how == TO_MENU ? 12 : 10);
 	goodbye(why, what);
+	jobs_end();
 	sync();
 	usleep(200000);
 	if (how == TO_MENU)
@@ -369,6 +372,16 @@ static struct service {
 };
 #define N_SERVICES (int)(sizeof(services) / sizeof(services[0]))
 
+/* Whoever has something in memory gets the time to write it down */
+static void jobs_end(void)
+{
+	for (int i = 0; i < N_SERVICES; i++)
+		if (services[i].job && services[i].pid > 0)
+			kill(-services[i].pid, SIGTERM);
+	feed();
+	usleep(700000);
+}
+
 static pid_t launch(const char *path)
 {
 	pid_t p = fork();
@@ -412,6 +425,7 @@ static void rest(void)
 	goodbye("the battery is hot", "resting until it has cooled down");
 	/* The jobs end, start again and wait for this note, which does not come back */
 	unlink("/tmp/at-work");
+	jobs_end();
 	for (int i = 0; i < N_SERVICES; i++)
 		if (services[i].job && services[i].pid > 0)
 			kill(-services[i].pid, SIGKILL);
