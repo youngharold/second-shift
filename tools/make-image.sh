@@ -15,7 +15,7 @@ cp "$here/initramfs/report" "$here/initramfs/wake-core" "$here/initramfs/screen"
 mkdir -p "$r/etc"; ln -s /tmp/resolv.conf "$r/etc/resolv.conf"
 cp "$here/initramfs/setup" "$here/initramfs/usb-shell" "$here/initramfs/status-screen" "$here/initramfs/go-to-work" \
     "$here/initramfs/battery-test" "$here/initramfs/draw" "$here/initramfs/sleep-test" "$here/initramfs/cache-test" "$here/initramfs/nap" "$here/initramfs/job-wifi" "$here/initramfs/job-watch" "$here/initramfs/job-start" "$here/initramfs/keep-log" \
-    "$here/initramfs/storage" "$here/initramfs/at-home" "$here/initramfs/rest" "$here/initramfs/keys" "$here/initramfs/plug" "$here/initramfs/own-model" "$r/bin/"
+    "$here/initramfs/storage" "$here/initramfs/at-home" "$here/initramfs/rest" "$here/initramfs/keys" "$here/initramfs/plug" "$here/initramfs/own-model" "$here/initramfs/sound" "$here/initramfs/listen" "$r/bin/"
 # The watcher is optional: tools/build-watcher.sh makes it
 if [ -s "$here/out/watcher" ]; then
     cp "$here/out/watcher" "$r/bin/"
@@ -31,6 +31,7 @@ gcc -O2 -Wall -static -s -o "$r/bin/caretaker" "$here/initramfs/caretaker.c"
 gcc -O2 -Wall -static -s -o "$r/bin/mhz" "$here/initramfs/mhz.c"
 gcc -O2 -Wall -static -s -o "$r/bin/wifi" "$here/initramfs/wifi.c"
 gcc -O2 -Wall -static -s -o "$r/bin/tilt" "$here/initramfs/tilt.c"
+gcc -O2 -Wall -static -s -o "$r/bin/mic" "$here/initramfs/mic.c" -lm
 cp "$k"/*.ko "$r/lib/"
 chmod 755 "$r/init" "$r/bin/"*
 (cd "$r" && find . | LC_ALL=C sort | cpio --quiet -o -H newc -R 0:0) | gzip -9n >"$w/ramdisk"

@@ -1,0 +1,28 @@
+#!/bin/sh
+# listen [SECONDS]   one sentence through this phone's microphone, as text
+#
+# It waits up to 8 seconds for somebody to speak, and ends at the first pause, or
+# after SECONDS (40). Exit code 3: nobody spoke, 4: nothing here can understand speech.
+# Descriptor 3, if there is one, gets a word for the sign on the screen: ready,
+# speech, thinking, rest. The sound goes through a pipe and is never written down.
+# tools/put-hear.sh brings the program and its model.
+export PATH=/bin
+from=/data/hear; p=/tmp/hear/hear
+[ -s $from/sums ] || { echo "nothing here can understand speech" >&2; exit 4; }
+# Nothing can be run from the storage itself, so it runs from memory
+if [ ! -x $p ]; then
+    mkdir -p /tmp/hear && cp $from/hear $p.new || exit 1
+    [ "$(sha256sum $p.new | cut -c1-64)" = "$(awk '$2 == "hear" {print $1}' $from/sums)" ] || { rm -f $p.new; echo "the program is damaged" >&2; exit 1; }
+    chmod 755 $p.new && mv $p.new $p
+fi
+signs=; [ -e /proc/self/fd/3 ] && signs="-s 3"
+trap 'sound off' EXIT
+trap 'exit 1' INT TERM HUP
+# The microphone starts while the model is still being read. A pipe holds two seconds
+# of sound, so the first words are not lost
+rm -f /tmp/hear/no-sound
+{ sound on && exec mic -g 15 -s "${1:-40}"; echo 1 >/tmp/hear/no-sound; } |
+    $p -m $from -w $from/words.txt -1 -g 8 $signs
+r=$?
+[ ! -e /tmp/hear/no-sound ] || exit 1
+exit $r

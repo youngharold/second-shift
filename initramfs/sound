@@ -1,0 +1,45 @@
+#!/bin/sh
+# sound on     start the processor for sound, and with it the sound chip. Takes 0.4 s
+# sound off    stop both. They are off whenever nobody listens, and then use nothing
+#
+# Its program belongs to the maker of the chip. It stays on the phone's own Android
+# partition, which is opened read-only, and is copied into memory only.
+export PATH=/bin
+fw=/lib/firmware; r=""
+case $1 in on|off) ;; *) sed -n 2,3p "$0"; exit 2 ;; esac
+for d in /sys/class/remoteproc/remoteproc*; do
+    [ -e "$d/name" ] && grep -q "adsp" "$d/name" && r=$d
+done
+[ -n "$r" ] || { echo "this kernel does not know the sound processor" >&2; exit 1; }
+# One after the other: stopping takes a while, and somebody may ask again meanwhile
+n=0
+until mkdir /tmp/sound.lock 2>/dev/null; do
+    n=$((n + 1)); [ $n -le 100 ] || break       # 10 s: whoever had it is gone
+    sleep 0.1
+done
+trap 'umount /tmp/vendor 2>/dev/null; rmdir /tmp/sound.lock 2>/dev/null' EXIT
+trap 'exit 1' INT TERM HUP
+if [ "$1" = off ]; then
+    [ "$(cat "$r/state")" = running ] || exit 0
+    echo stop >"$r/state"; exit
+fi
+if [ "$(cat "$r/state")" != running ]; then
+    if [ ! -s $fw/adsp.mdt ]; then
+        p=""
+        for u in /sys/class/block/mmcblk*p*/uevent; do
+            grep -qx "PARTNAME=vendor" "$u" && { p=${u%/uevent}; p=/dev/${p##*/}; }
+        done
+        [ -n "$p" ] || { echo "no partition named vendor" >&2; exit 1; }
+        mkdir -p $fw /tmp/vendor
+        mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$p" /tmp/vendor || exit 1
+        # The list of parts comes last: with it, the program counts as complete
+        cp /tmp/vendor/firmware/adsp.b* $fw/ && cp /tmp/vendor/firmware/adsp.mdt $fw/adsp.new && mv $fw/adsp.new $fw/adsp.mdt || exit 1
+        umount /tmp/vendor
+    fi
+    echo start >"$r/state" || { echo "the sound processor did not start" >&2; exit 1; }
+fi
+n=0
+while [ ! -e /dev/snd/pcmC0D1c ]; do
+    n=$((n + 1)); [ $n -le 60 ] || { echo "the sound chip does not answer" >&2; exit 1; }
+    sleep 0.05
+done
