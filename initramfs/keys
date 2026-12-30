@@ -12,8 +12,9 @@
 # The keyboard speaks the simple "boot" language that a BIOS understands. on,
 # off and start go on by themselves, because the USB shell ends when the
 # computer lets go of the cable. What they did is in /tmp/keys.log. While start
-# presses, /tmp/keys-heard says "KEY PRESSED HEARD WAITS": how often, how often
-# the computer took it, and for how many seconds it has not taken the last one.
+# presses, /tmp/keys-heard says "KEY PRESSED HEARD WAITS": how often since the
+# computer has taken the phone, how often it took the key, and for how many
+# seconds it has taken nothing.
 export PATH=/bin
 c=/sys/kernel/config/usb_gadget; g=$c/ss
 # As a plug the phone already has a keyboard, see plug
@@ -25,7 +26,9 @@ number
 
 case $1 in on|off|start)
     if [ -z "$ALONE" ]; then
-        ALONE=1 setsid "$0" "$@" </dev/null >/tmp/keys.log 2>&1 &
+        ALONE=1 setsid "$0" "$@" </dev/null >/tmp/keys.log 2>&1 & me=$!; i=0
+        # Whoever presses next has to find it, or both would press
+        while [ "$1" = start ] && [ "$(cat /tmp/keys.pid 2>/dev/null)" != $me ] && [ -d /proc/$me ] && [ $i -lt 10 ]; do usleep 100000; i=$((i + 1)); done
         say "see /tmp/keys.log"; exit 0
     fi ;;
 esac
@@ -76,8 +79,15 @@ code() { # USB numbers of the keys, in the way printf wants them
 
 # A computer that is off or does not listen takes nothing, so do not wait for it
 send() { [ -c $dev ] && timeout 1 sh -c "printf '\\000\\000$1\\000\\000\\000\\000\\000' >$dev" 2>/dev/null; }
-held=""; waits=0; now=""
-tell() { [ -z "$now" ] || ! current || echo "$now $n $heard $waits" >/tmp/keys-heard; }
+held=""; most_tries=10; show=""; since=""
+up() { cut -d. -f1 /proc/uptime; }
+# A computer that is switched off can still give power. Its port sleeps then
+awake() { grep -q configured /sys/class/udc/*/state && [ "$(cat /sys/class/udc/*/device/gadget*/suspended 2>/dev/null)" != 1 ]; }
+tell() {
+    [ -n "$show" ] && current || return 0
+    if awake; then since=${since:-$(up)}; else since=$(up); n=0; heard=0; fi
+    echo "$show $n $heard $(($(up) - since))" >/tmp/keys-heard
+}
 # A report waits in the phone until the computer fetches it. So the first one
 # only shows that there is room, and the second one that the first was taken.
 press() {
@@ -90,7 +100,7 @@ press() {
 # No key may stay down. A plug keeps it in mind and tries again later
 let_go() {
     tries=0
-    while [ -n "$held" ] && [ $tries -lt 10 ]; do send '\000' && { held=""; return 0; }; tries=$((tries + 1)); waits=$((waits + 1)); tell; done
+    while [ -n "$held" ] && [ $tries -lt $most_tries ]; do send '\000' && { held=""; return 0; }; tries=$((tries + 1)); tell; done
     [ -n "$held" ] || return 0
     [ $g != $c/ss ] || { held=""; again true; }
     return 1
@@ -118,9 +128,13 @@ off)
     again rm -f $g/configs/c.1/hid.0; rmdir $f; say "off" ;;
 press)
     ready; shift; stop # a person takes over from start
+    held=1; most_tries=3 # start may have been stopped half way
     for k; do code "$k" >/dev/null || { say "no such key: $k"; exit 2; }; done
     for k; do press "$(code "$k")" || { say "$k: the computer does not listen"; exit 1; }; say "$k"; usleep 120000; done ;;
-stop) stop ;;
+stop)
+    stop
+    # It may have been stopped half way, and nobody else lets go. plug takes USB away anyway
+    [ $g = $c/ss ] || [ -e /tmp/plug.lock ] || [ ! -c $dev ] || { held=1; most_tries=3; let_go; } ;;
 start)
     ready
     k=$(code "$2") || { say "no such key: $2"; exit 2; }
@@ -128,15 +142,16 @@ start)
     # Where Esc opens the start menu, a later Esc closes it again
     most=999; [ "$2" = Esc ] && most=4
     held=1 # whoever pressed before may have been stopped half way
-    n=0; heard=0; now=$2; tell; end=$(($(cut -d. -f1 /proc/uptime) + ${3:-20}))
-    while [ "$(cut -d. -f1 /proc/uptime)" -lt $end ] && [ $heard -lt $most ] && [ -n "$(cat $g/UDC)" ] && current; do
+    n=0; heard=0; all=0; show=$2; tell; end=$(($(up) + ${3:-20}))
+    while [ "$(up)" -lt $end ] && [ $all -lt $most ] && [ -n "$(cat $g/UDC)" ] && current; do
         # Nobody there yet: only look, or the release would wait ten times
-        if grep -q configured /sys/class/udc/*/state; then n=$((n + 1)); press "$k" && { heard=$((heard + 1)); waits=0; }; tell; fi
+        if awake; then n=$((n + 1)); press "$k" && { all=$((all + 1)); heard=$((heard + 1)); since=""; }; fi
+        tell
         usleep 440000
     done
     i=0; while [ -n "$held" ] && [ $i -lt 6 ] && [ -n "$(cat $g/UDC)" ] && current; do let_go; i=$((i + 1)); done
     ! current || rm -f /tmp/keys.pid
-    say "$2 pressed $n times, $heard of them were heard"; [ $heard -gt 0 ] ;;
+    say "$2 was heard $all times"; [ $all -gt 0 ] ;;
 function) f=$2; make ;;
 *) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

@@ -111,7 +111,7 @@ bind() { # be everything, with a cable that leads to the computer
 
 # Only the drive, or everything again. The computer sees the phone unplugged in between
 change() {
-    bad=0; keys stop
+    bad=0; keys stop; rm -f /tmp/keys-heard
     empty $g/UDC; empty $a/UDC; sleep 1
     if [ "$1" = alone ]; then
         mkdir -p $a $al $af && names $a && { [ -e $al/mass_storage.0 ] || ln -s $af $al/; } && drive $af
@@ -126,8 +126,8 @@ change() {
 }
 
 stop() {
-    rm -f /tmp/plug-on /tmp/plug-pid /tmp/plug-want /tmp/computer.json /tmp/keys-heard
-    keys stop
+    rm -f /tmp/plug-on /tmp/plug-pid /tmp/plug-want /tmp/computer.json
+    keys stop; rm -f /tmp/keys-heard
     empty $g/UDC; empty $a/UDC; sleep 1
     empty $f/mass_storage.0/lun.0/file; empty $af/lun.0/file
     rm -f /tmp/plug-alone

@@ -71,7 +71,9 @@ eye = None
 def follow():
     global eye
     if eye: eye.kill(); eye.wait()
-    eye = subprocess.Popen(["start.test", "-test.run", "^TestFollowForReal$"], env={**os.environ, "HOWFAR": "/"}, stdout=open("/tmp/seen", "w"), stderr=subprocess.STDOUT)
+    eye = subprocess.Popen(["start.test", "-test.run", "^TestKeysForReal$"], env={**os.environ, "KEYS": "/"}, stdin=subprocess.PIPE, stdout=open("/tmp/seen", "w"), stderr=subprocess.STDOUT, text=True)
+def tap(*what): eye.stdin.write(" ".join(what) + "\n"); eye.stdin.flush()       # as fast as somebody can
+page = lambda: (read("/tmp/seen").splitlines() or [""])[-1]
 
 phone("plug", "on", "900"); wait(lambda: os.path.exists("/tmp/plug-on"), 40)
 q = subprocess.Popen(a, stdout=open(f"{d}/qemu", "w"), stderr=subprocess.STDOUT); wait(lambda: os.path.exists(f"{d}/monitor"), 20)
@@ -82,30 +84,31 @@ def letters(since):                                # what a newer BIOS writes, f
     b = open(f"{d}/serial", "rb").read()[since:].decode(errors="replace"); return [x.strip() for x in re.split(r"\x1b\[[0-9;?]*[A-Za-z]|[\r\n]", b) if x.strip(" -|/\\+>v^")]
 
 # First the phone presses the key, as after a tap on the maker of the computer
-key = {"old": "Esc"}.get(kind, "F2"); alone = "alone" in sys.argv
+alone = "alone" in sys.argv
 if alone:
     phone("plug", "alone"); ok(wait(lambda: os.path.exists("/tmp/plug-alone") and cable.n > 1, 20), "the phone is only a drive"); time.sleep(1)
     follow(); tell("cont"); say("it is switched on")
-else: follow(); phone("keys", "start", key, "12"); tell("cont"); say("it is switched on, and the phone presses", key)
+else:                                              # on a board of ASUS it is Esc, and so it is here
+    follow(); wait(seen("Tap its maker"), 20); tap("ASUS"); ok(wait(seen("I am pressing its key"), 10), "somebody taps the maker on the phone"); tell("cont"); say("it is switched on")
 if kind == "old" and alone:
     if ok(wait(lambda: "Press ESC" in screen(), 20, 0.1), "its BIOS begins"): tell("sendkey esc"); wait(lambda: "Select boot device" in screen(), 10); shot("menu")
     m = re.search(r"(\d)\. (USB.*BytesOS.*)", screen()); ok(m, "the phone stands in its menu:", m and m[2]); m and tell("sendkey " + m[1])
 elif alone: say("     nothing else can start there")
 elif kind == "old":
     r = wait(lambda: next((x for x in ("Select boot device", "AN OLD SYSTEM") if x in screen()), None), 30); shot("key"); say("     its screen says:", r)
-    h = wait(lambda: heard()[3] >= "3" and heard(), 5); ok(h and h[2] == "0" and r == "AN OLD SYSTEM", "it takes only our drive and no key, and the phone has noticed:", *heard())
+    h = wait(seen("does not hear my keyboard"), 8); ok(h and r == "AN OLD SYSTEM", "it takes only our drive and no key, and the phone says so after", (h or "?").split()[0], "s:", *heard())
     if r != "Select boot device":                  # somebody does it at the keyboard of the computer
-        phone("keys", "stop"); follow(); tell("system_reset"); wait(lambda: "Press ESC" in screen(), 20, 0.1); tell("sendkey esc"); wait(lambda: "Select boot device" in screen(), 10); shot("menu")
+        tell("system_reset"); wait(lambda: "Press ESC" in screen(), 20, 0.1); tell("sendkey esc"); wait(lambda: "Select boot device" in screen(), 10); shot("menu")
     m = re.search(r"(\d)\. (USB.*BytesOS.*)", screen()); ok(m, "the phone stands in its menu:", m and m[2])
     if m: tell("sendkey " + m[1])
 else:                                              # this one hears the phone, and nobody touches the computer
-    h = wait(lambda: heard()[2] != "0" and heard(), 25); ok(h, "it takes the keys of the phone:", *heard())
-    ok(wait(lambda: any("Boot Manager" in x for x in letters(0)), 20), "and opens its settings"); time.sleep(1); shot("key"); size = os.path.getsize(f"{d}/serial")
-    say("     phone:", phone("keys", "press", "Down", "Down", "Enter").replace("\n", ", ")); time.sleep(2); shot("menu")
+    h = wait(seen("It takes my keys"), 25); ok(h, "it takes the keys of the phone, and the page has its own:", *heard())
+    ok(wait(lambda: any("Boot Manager" in x for x in letters(0)), 20), "and it opens its settings"); time.sleep(3); shot("key"); size = os.path.getsize(f"{d}/serial")
+    tap("Down", "Down", "Enter"); wait(lambda: any("BytesOS" in x for x in letters(size)), 15); time.sleep(1); shot("menu")
     m = [x for x in letters(size) if re.match(r"(UEFI|EFI) ", x)]; m = list(dict.fromkeys(m)); say("     its menu:", *m)
-    n = next((i for i, x in enumerate(m) if "BytesOS" in x), None); ok(n is not None, "the phone stands in its menu"); follow()
-    say("     phone:", phone("keys", "press", *["Down"] * (n or 0), "Enter").replace("\n", ", "))
-r = wait(seen("it runs BytesOS"), 150); ok(r, "the phone sees:", r); shot("runs"); r or say(read("/tmp/seen")[-2500:])
+    n = next((i for i, x in enumerate(m) if "BytesOS" in x), None); ok(n is not None, "the phone stands in its menu")
+    tap(*["Down"] * (n or 0), "Enter")
+r = wait(seen("BytesOS runs there and wakes"), 150); ok(r, "the phone says:", r); ok(not os.path.exists("/tmp/keys.pid"), "and presses nothing any more"); shot("runs"); r or say(read("/tmp/seen")[-2500:])
 if alone: ok(wait(lambda: not os.path.exists("/tmp/plug-alone"), 60), "the phone is everything again, by itself")
 c = read("/tmp/plug-on"); say("     plug:", *read("/tmp/plug.log").splitlines())
 eye.kill(); eye.wait()
