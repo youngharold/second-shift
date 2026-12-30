@@ -70,6 +70,13 @@ Then follow [docs/first-boot.md](docs/first-boot.md). The image starts from memo
 
 On an Apple silicon Mac, [tools/try-vm.swift](tools/try-vm.swift) starts the same kernel in a small virtual machine. That tests the kernel, the test system and its commands, but not the parts that need the phone.
 
+[tools/virtual.sh](tools/virtual.sh) goes further. There the kernel also gets a USB socket whose other end is in the same kernel. The phone's own script offers the drive of [BytesOS](https://github.com/youngharold/bytesos) there, a pretended computer reads it, stands still, and starts again, and the start screen has to notice all of it:
+
+```sh
+MORE=configs/virtual.config tools/build.sh virtual    # once
+tools/virtual.sh START.TEST PLUG.IMG                  # about six minutes
+```
+
 > [!WARNING]
 > Starting it needs an unlocked bootloader, and unlocking **erases the phone**. This is experimental work on old hardware with an old battery. Use a phone you can afford to lose, and look at its battery first.
 

@@ -56,7 +56,7 @@ check() {
     [ -s $img ] || { wrong "There is no drive to start from."; return 1; }
     (cd /data/plug && sha256sum -c plug.sha256 >/dev/null 2>&1) || { wrong "The drive on this phone is damaged."; return 1; }
     n=$(wc -c <$img)
-    [ "$(wc -c <$big 2>/dev/null)" = 1073741824 ] && cmp -s -n "$n" $img $big && return 0
+    [ "$(wc -c 2>/dev/null <$big)" = 1073741824 ] && cmp -s -n "$n" $img $big && return 0
     [ ! -e /tmp/plug-on ] || return 0 # a computer reads it now
     # What is behind the end of the small one takes no room
     rm -f $big.new; cp $img $big.new && truncate -s 1073741824 $big.new && cmp -s -n "$n" $img $big.new && mv $big.new $big && sync && return 0
