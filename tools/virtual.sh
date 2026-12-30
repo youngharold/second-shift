@@ -38,6 +38,7 @@ xargs -r readlink -f </tmp/list >>/tmp/list; sort -u /tmp/list | grep -v "^/lib"
 SH
     cp tools/virtual-pc.py "$w/pc/"; mk "$w/pc" "$w/disk2" 9G; dd if=/dev/zero of="$w/shots" bs=1m count=0 seek=200 2>/dev/null
     disks=$disks,$w/disk2,$w/shots; export MEMORY_GB=${MEMORY_GB:-6} CORES=${CORES:-6}
+    case $1 in *usb1*|*slow*) set -- "$@" dummy_hcd.is_high_speed=0 ;; esac # the cable itself is as slow
     set -- "$@" usb-storage.quirks=1d6b:0104:i ;;
 esac
 "$w/virtual" "$w/Image" "$w/initramfs" "$disks" "${SECONDS_MOST:-420}" "$@" | tr -d '\r' | tee "$w/log"

@@ -2,9 +2,12 @@
 # A whole computer on the cable of the virtual phone, see virtual.sh. It is a simulated one with a real
 # BIOS, and its USB device is the one that the phone's kernel makes: drive, keyboard and network card
 # in one. An old system on its disk starts when nobody presses a key.
-#   python3 virtual-pc.py old|new|secure [alone] [usb3]
+#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small]
 # "alone": the phone is only a drive until BytesOS runs, for a BIOS that takes nothing else
 # "usb3": its socket is the newer kind (xHCI), as in most computers since about 2012
+# "slow": the cable runs at the speed of USB 1.1, 12 Mbit/s. Many old BIOSes do that on every socket
+# "usb1": the oldest socket as well (UHCI). Here that is much slower than a real one, a quarter of an hour
+# "small": it has 512 MB of memory
 import fcntl, glob, os, random, re, socket, struct, subprocess, sys, threading, time
 kind = sys.argv[1]; d = "/pc/work"; os.makedirs(d, exist_ok=True); began = time.time(); fails = 0
 def say(*a): print(f"{time.time() - began:6.1f}", *a, flush=True)
@@ -49,8 +52,8 @@ os.makedirs(f"{d}/shots", exist_ok=True); card(b"lan")
 with open(f"{d}/sata", "wb") as f:                 # it writes a line and stands still, like any system that is not ours
     f.truncate(3 << 30); text = b"AN OLD SYSTEM STARTS HERE"
     f.write((b"\xfa\x31\xc0\x8e\xd8\xbe\x20\x7c\xac\x08\xc0\x74\x07\xb4\x0e\xcd\x10\xeb\xf5\x90\xf4\xeb\xfd".ljust(32, b"\0") + text).ljust(510, b"\0") + b"\x55\xaa")
-a = "/usr/bin/qemu-system-x86_64 -S -accel tcg,thread=multi -smp 2 -m 1536 -display none -vga std -nic none -boot menu=on,splash-time=4000".split()
-a += ["-device", ("qemu-xhci" if "usb3" in sys.argv else "usb-ehci") + ",id=usb"]
+a = "/usr/bin/qemu-system-x86_64 -S -accel tcg,thread=multi -smp 2 -m MEMORY -display none -vga std -nic none -boot menu=on,splash-time=4000".replace("MEMORY", "512" if "small" in sys.argv else "1536").split()
+a += ["-device", next((d for w, d in (("usb1", "piix3-usb-uhci"), ("usb3", "qemu-xhci"), ("slow", "qemu-xhci")) if w in sys.argv), "usb-ehci") + ",id=usb"]
 a += ["-machine", "q35" + (",smm=on" if kind == "secure" else ""), "-monitor", f"unix:{d}/monitor,server,nowait", "-serial", f"file:{d}/serial"]
 if kind != "old":
     ms = ".ms" if kind == "secure" else ""; subprocess.run(["cp", f"/usr/share/OVMF/OVMF_VARS_4M{ms}.fd", f"{d}/vars"], check=True)
@@ -110,7 +113,7 @@ else:                                              # this one hears the phone, a
     m = [x for x in letters(size) if re.match(r"(UEFI|EFI) ", x)]; m = list(dict.fromkeys(m)); say("     its menu:", *m)
     n = next((i for i, x in enumerate(m) if "BytesOS" in x), None); ok(n is not None, "the phone stands in its menu")
     tap(*["Down"] * (n or 0), "Enter")
-r = wait(seen("BytesOS runs there and wakes"), 150); ok(r, "the phone says:", r); ok(not os.path.exists("/tmp/keys.pid"), "and presses nothing any more"); shot("runs"); r or say(read("/tmp/seen")[-2500:])
+r = wait(seen("BytesOS runs there and wakes"), 1100 if "usb1" in sys.argv else 240 if "slow" in sys.argv else 150); ok(r, "the phone says:", r); ok(not os.path.exists("/tmp/keys.pid"), "and presses nothing any more"); shot("runs"); r or say(read("/tmp/seen")[-2500:])
 if alone: ok(wait(lambda: not os.path.exists("/tmp/plug-alone"), 60), "the phone is everything again, by itself")
 c = read("/tmp/plug-on"); say("     plug:", *read("/tmp/plug.log").splitlines())
 eye.kill(); eye.wait()
