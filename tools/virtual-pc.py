@@ -2,8 +2,9 @@
 # A whole computer on the cable of the virtual phone, see virtual.sh. It is a simulated one with a real
 # BIOS, and its USB device is the one that the phone's kernel makes: drive, keyboard and network card
 # in one. An old system on its disk starts when nobody presses a key.
-#   python3 virtual-pc.py old|new|secure [alone]
+#   python3 virtual-pc.py old|new|secure [alone] [usb3]
 # "alone": the phone is only a drive until BytesOS runs, for a BIOS that takes nothing else
+# "usb3": its socket is the newer kind (xHCI), as in most computers since about 2012
 import fcntl, glob, os, random, re, socket, struct, subprocess, sys, threading, time
 kind = sys.argv[1]; d = "/pc/work"; os.makedirs(d, exist_ok=True); began = time.time(); fails = 0
 def say(*a): print(f"{time.time() - began:6.1f}", *a, flush=True)
@@ -48,7 +49,8 @@ os.makedirs(f"{d}/shots", exist_ok=True); card(b"lan")
 with open(f"{d}/sata", "wb") as f:                 # it writes a line and stands still, like any system that is not ours
     f.truncate(3 << 30); text = b"AN OLD SYSTEM STARTS HERE"
     f.write((b"\xfa\x31\xc0\x8e\xd8\xbe\x20\x7c\xac\x08\xc0\x74\x07\xb4\x0e\xcd\x10\xeb\xf5\x90\xf4\xeb\xfd".ljust(32, b"\0") + text).ljust(510, b"\0") + b"\x55\xaa")
-a = "/usr/bin/qemu-system-x86_64 -S -accel tcg,thread=multi -smp 2 -m 1536 -display none -vga std -nic none -device usb-ehci,id=usb -boot menu=on,splash-time=4000".split()
+a = "/usr/bin/qemu-system-x86_64 -S -accel tcg,thread=multi -smp 2 -m 1536 -display none -vga std -nic none -boot menu=on,splash-time=4000".split()
+a += ["-device", ("qemu-xhci" if "usb3" in sys.argv else "usb-ehci") + ",id=usb"]
 a += ["-machine", "q35" + (",smm=on" if kind == "secure" else ""), "-monitor", f"unix:{d}/monitor,server,nowait", "-serial", f"file:{d}/serial"]
 if kind != "old":
     ms = ".ms" if kind == "secure" else ""; subprocess.run(["cp", f"/usr/share/OVMF/OVMF_VARS_4M{ms}.fd", f"{d}/vars"], check=True)

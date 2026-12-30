@@ -5,8 +5,8 @@
 #   tools/virtual.sh START.TEST PLUG.IMG [WORD...]
 # With the word port it only looks at whether the phone notices that a computer is switched off.
 # With whole@old, whole@new or whole@secure a whole simulated computer is on the cable, from its BIOS
-# to BytesOS on its disk. whole@old@alone and so on: the phone is only a drive for it. The simulator
-# comes from the builder of BytesOS, and pictures of its screen go to $SHOTS
+# to BytesOS on its disk. whole@old@alone: the phone is only a drive for it, whole@old@usb3: its socket
+# is the newer kind. The simulator comes from the builder of BytesOS, pictures of its screen go to $SHOTS
 # START.TEST is the test program of the start screen for linux/arm64, PLUG.IMG the drive of BytesOS
 set -eu
 cd "$(dirname "$0")/.."
@@ -32,7 +32,7 @@ case "${1:-}" in whole@*)
     mkdir "$w/pc"; docker run --rm -i --pull never --network none -v "$w/pc:/to" "${PLUG_BUILDER:-bytesos-plug:1}" sh -s <<'SH'
 set -e
 cd /; l=$(echo /usr/lib/*/qemu/hw-usb-host.so); b="/usr/bin/qemu-system-x86_64 /usr/bin/python3 $l"
-{ echo $b /usr/lib/python3.*/ /usr/share/qemu /usr/share/seabios /usr/share/OVMF | tr ' ' '\n'; readlink -f /usr/bin/python3
+{ echo $b /usr/lib/python3.*/ /usr/share/qemu /usr/share/seabios /usr/share/OVMF /usr/lib/*/libgcc_s.so.1 | tr ' ' '\n'; readlink -f /usr/bin/python3
   ldd $b | grep -o '/[^ :]*' | sed 's,^/lib/,/usr/lib/,'; } | sort -u >/tmp/list
 xargs -r readlink -f </tmp/list >>/tmp/list; sort -u /tmp/list | grep -v "^/lib" | tar c --exclude=__pycache__ --exclude=test --hard-dereference -T - 2>/dev/null | tar x -C /to
 SH
