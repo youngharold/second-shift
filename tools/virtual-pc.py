@@ -2,15 +2,18 @@
 # A whole computer on the cable of the virtual phone, see virtual.sh. It is a simulated one with a real
 # BIOS, and its USB device is the one that the phone's kernel makes: drive, keyboard and network card
 # in one. An old system on its disk starts when nobody presses a key.
-#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small] [again]
+#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small] [desk] [hub] [again]
 # "alone": the phone is only a drive until BytesOS runs, for a BIOS that takes nothing else
 # "usb3": its socket is the newer kind (xHCI), as in most computers since about 2012
 # "slow": the cable runs at the speed of USB 1.1, 12 Mbit/s. Many old BIOSes do that on every socket
 # "usb1": the oldest socket as well (UHCI). Here that is much slower than a real one, a
 #   quarter of an hour, so it ends when the phone and the computer have met
 # "small": it has 512 MB of memory
+# "desk": a keyboard, a mouse and a stick that could start as well are in its USB sockets, beside the phone
+# "hub": the phone is in an old USB hub, as some keyboards and monitors have one. Only with "slow",
+#   because the simulated hub is no faster than that
 # "again": at the end the phone is plugged in once more, now that the disk has BytesOS as well
-import fcntl, glob, os, random, re, socket, struct, subprocess, sys, threading, time
+import fcntl, glob, hashlib, os, random, re, socket, struct, subprocess, sys, threading, time
 kind = sys.argv[1]; d = "/pc/work"; os.makedirs(d, exist_ok=True); began = time.time(); fails = 0
 def say(*a, sep=" "): print(f"{time.time() - began:6.1f}", *a, sep=sep, flush=True)
 def ok(good, *a):
@@ -34,7 +37,7 @@ class Cable:                                       # what the phone's kernel off
             if read(i) == "0104" and read(p + "/idVendor") == "1d6b": found = (int(read(p + "/busnum")), int(read(p + "/devnum")))
         if found == self.now or found and not found[1]: return   # it has no number while the computer resets it
         if found:
-            self.n += 1; a = tell(f"device_add usb-host,id=cable{self.n},hostdevice=/dev/bus/usb/{found[0]:03d}/{found[1]:03d}")
+            self.n += 1; a = tell(f"device_add usb-host,id=cable{self.n},hostdevice=/dev/bus/usb/{found[0]:03d}/{found[1]:03d}" + (",bus=usb.0,port=8.2" if "hub" in sys.argv else ""))
             say(f"the cable: the phone is device {found[1]}", *re.findall("Error.*", a))
         else: say("the cable: nothing there"); tell(f"device_del cable{self.n}")
         self.now = found
@@ -55,12 +58,18 @@ with open(f"{d}/sata", "wb") as f:                 # it writes a line and stands
     f.truncate(3 << 30); text = b"AN OLD SYSTEM STARTS HERE"
     f.write((b"\xfa\x31\xc0\x8e\xd8\xbe\x20\x7c\xac\x08\xc0\x74\x07\xb4\x0e\xcd\x10\xeb\xf5\x90\xf4\xeb\xfd".ljust(32, b"\0") + text).ljust(510, b"\0") + b"\x55\xaa")
 a = "/usr/bin/qemu-system-x86_64 -S -accel tcg,thread=multi -smp 2 -m MEMORY -display none -vga std -nic none -boot menu=on,splash-time=4000".replace("MEMORY", "512" if "small" in sys.argv else "1536").split()
-a += ["-device", next((d for w, d in (("usb1", "piix3-usb-uhci"), ("usb3", "qemu-xhci"), ("slow", "qemu-xhci")) if w in sys.argv), "usb-ehci") + ",id=usb"]
+a += ["-device", next((d for w, d in (("usb1", "piix3-usb-uhci"), ("usb3", "qemu-xhci,p2=8,p3=8"), ("slow", "qemu-xhci,p2=8,p3=8")) if w in sys.argv), "usb-ehci") + ",id=usb"]
 a += ["-machine", "q35" + (",smm=on" if kind == "secure" else ""), "-monitor", f"unix:{d}/monitor,server,nowait", "-serial", f"file:{d}/serial"]
 if kind != "old":
     ms = ".ms" if kind == "secure" else ""; subprocess.run(["cp", f"/usr/share/OVMF/OVMF_VARS_4M{ms}.fd", f"{d}/vars"], check=True)
     a += ("-global driver=cfi.pflash01,property=secure,value=on ".split() if ms else []) + ["-drive", f"if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M{ms}.fd", "-drive", f"if=pflash,format=raw,file={d}/vars"]
 a += f"-netdev tap,id=l,ifname=lan,script=no,downscript=no -device {'e1000' if kind == 'old' else 'e1000e'},netdev=l".split()
+stick = lambda: hashlib.sha256(open(f"{d}/stick", "rb").read()).hexdigest() if "desk" in sys.argv else ""
+if "desk" in sys.argv:                             # the monitor's keys come from this keyboard then
+    with open(f"{d}/sata", "rb") as f, open(f"{d}/stick", "wb") as g: g.write(f.read(512).replace(b"AN OLD SYSTEM", b"SOMEBODYS KEY")); g.write(os.urandom(8 << 20)); g.truncate(64 << 20)
+    a += f"-device usb-kbd,bus=usb.0 -device usb-mouse,bus=usb.0 -drive if=none,id=k,format=raw,file={d}/stick -device usb-storage,bus=usb.0,drive=k,serial=STICK1".split()
+was = stick()
+if "hub" in sys.argv: a += "-device usb-hub,bus=usb.0,port=8".split()
 a += f"-drive if=none,id=s,format=raw,file={d}/sata -device ide-hd,drive=s,serial=TESTERS1,bootindex=1".split()
 
 def screen():                                      # what stands there, while the BIOS writes letters and no picture
@@ -149,4 +158,5 @@ if "again" in sys.argv:                            # both drives have the same n
     else: tell("system_reset"); by_phone(size)
     r = wait(seen("BytesOS runs there and"), 150); ok(r, "the phone says:", r); r or say(read("/tmp/seen")[-2500:]); shot("again")
     eye.kill(); eye.wait(); p = talk(); g = until("DISK"); ok(g[1].startswith("sda") and "BytesOS" in g, "it has started from the phone, which knows what is on the disk:", *g[1:]); shot("met2")
+if was: ok(stick() == was, "nothing on the stick beside it was changed")
 say("     plug:", *read("/tmp/plug.log").splitlines()); e = read(f"{d}/qemu"); e and say("     simulator:", e[-600:]); p.kill(); q.kill(); say("PASS" if not fails else "NOT PASSED"); sys.exit(fails > 0)
