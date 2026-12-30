@@ -63,6 +63,7 @@ check() {
     rm -f $big.new; wrong "I cannot make the drive."; return 1
 }
 
+empty() { [ ! -e "$1" ] || echo "" 2>/dev/null >"$1"; } 2>/dev/null # the other one of the two may never have been made
 bad=0
 put() { echo "$1" >"$2" || bad=1; }
 
@@ -111,7 +112,7 @@ bind() { # be everything, with a cable that leads to the computer
 # Only the drive, or everything again. The computer sees the phone unplugged in between
 change() {
     bad=0; keys stop
-    echo "" >$g/UDC 2>/dev/null; echo "" >$a/UDC 2>/dev/null; sleep 1
+    empty $g/UDC; empty $a/UDC; sleep 1
     if [ "$1" = alone ]; then
         mkdir -p $a $al $af && names $a && { [ -e $al/mass_storage.0 ] || ln -s $af $al/; } && drive $af
         touch /tmp/plug-alone; put "$(udc)" $a/UDC
@@ -125,10 +126,10 @@ change() {
 }
 
 stop() {
-    rm -f /tmp/plug-on /tmp/plug-pid /tmp/plug-want /tmp/computer.json
+    rm -f /tmp/plug-on /tmp/plug-pid /tmp/plug-want /tmp/computer.json /tmp/keys-heard
     keys stop
-    echo "" >$g/UDC 2>/dev/null; echo "" >$a/UDC 2>/dev/null; sleep 1
-    echo "" >$f/mass_storage.0/lun.0/file 2>/dev/null; echo "" >$af/lun.0/file 2>/dev/null
+    empty $g/UDC; empty $a/UDC; sleep 1
+    empty $f/mass_storage.0/lun.0/file; empty $af/lun.0/file
     rm -f /tmp/plug-alone
 }
 

@@ -4,6 +4,9 @@
 #   MORE=configs/virtual.config tools/build.sh virtual      once, and after a change of the kernel
 #   tools/virtual.sh START.TEST PLUG.IMG [WORD...]
 # With the word port it only looks at whether the phone notices that a computer is switched off.
+# With whole@old, whole@new or whole@secure a whole simulated computer is on the cable, from its BIOS
+# to BytesOS on its disk. whole@old@alone and so on: the phone is only a drive for it. The simulator
+# comes from the builder of BytesOS, and pictures of its screen go to $SHOTS
 # START.TEST is the test program of the start screen for linux/arm64, PLUG.IMG the drive of BytesOS
 set -eu
 cd "$(dirname "$0")/.."
@@ -23,6 +26,20 @@ cp /work/initramfs/plug /work/initramfs/keys /w/in/start.test $r/bin/; cp /work/
 SH
 # The storage, made by the tool that comes with fastboot, as on a real phone
 mkdir -p "$w/data/plug"; mv "$w/in/plug.img" "$w/data/plug/"; (cd "$w/data/plug" && shasum -a 256 plug.img >plug.sha256)
-"${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/mke2fs" -q -t ext4 -d "$w/data" "$w/disk" 3G
-"$w/virtual" "$w/Image" "$w/initramfs" "$w/disk" "${SECONDS_MOST:-420}" "$@" | tr -d '\r' | tee "$w/log"
+mk() { "${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/mke2fs" -q -t ext4 -d "$1" "$2" "$3"; }
+mk "$w/data" "$w/disk" 3G; disks=$w/disk
+case "${1:-}" in whole@*)
+    mkdir "$w/pc"; docker run --rm -i --pull never --network none -v "$w/pc:/to" "${PLUG_BUILDER:-bytesos-plug:1}" sh -s <<'SH'
+set -e
+cd /; l=$(echo /usr/lib/*/qemu/hw-usb-host.so); b="/usr/bin/qemu-system-x86_64 /usr/bin/python3 $l"
+{ echo $b /usr/lib/python3.*/ /usr/share/qemu /usr/share/seabios /usr/share/OVMF | tr ' ' '\n'; readlink -f /usr/bin/python3
+  ldd $b | grep -o '/[^ :]*' | sed 's,^/lib/,/usr/lib/,'; } | sort -u >/tmp/list
+xargs -r readlink -f </tmp/list >>/tmp/list; sort -u /tmp/list | grep -v "^/lib" | tar c --exclude=__pycache__ --exclude=test --hard-dereference -T - 2>/dev/null | tar x -C /to
+SH
+    cp tools/virtual-pc.py "$w/pc/"; mk "$w/pc" "$w/disk2" 9G; dd if=/dev/zero of="$w/shots" bs=1m count=0 seek=200 2>/dev/null
+    disks=$disks,$w/disk2,$w/shots; export MEMORY_GB=${MEMORY_GB:-6} CORES=${CORES:-6}
+    set -- "$@" usb-storage.quirks=1d6b:0104:i ;;
+esac
+"$w/virtual" "$w/Image" "$w/initramfs" "$disks" "${SECONDS_MOST:-420}" "$@" | tr -d '\r' | tee "$w/log"
+[ ! -s "$w/shots" ] || [ -z "${SHOTS:-}" ] || { mkdir -p "$SHOTS"; tar xf "$w/shots" -C "$SHOTS"; }
 grep -q '^computer: PASS' "$w/log"

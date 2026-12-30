@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Start a kernel in a virtual machine of this Mac, and show its console.
-//   virtual KERNEL INITRAMFS DISK SECONDS [WORD...]     the words go to the kernel
+//   virtual KERNEL INITRAMFS DISK[,DISK...] SECONDS [WORD...]     the words go to the kernel
 import Foundation
 import Virtualization
 
@@ -11,8 +11,9 @@ boot.initialRamdiskURL = URL(fileURLWithPath: a[2])
 boot.commandLine = (["console=hvc0", "panic=1"] + a.dropFirst(5)).joined(separator: " ")
 let c = VZVirtualMachineConfiguration()
 c.bootLoader = boot
-c.cpuCount = 4
-c.memorySize = 3 << 30 // like the phone
+let more = { (name: String, usual: Int) in Int(ProcessInfo.processInfo.environment[name] ?? "") ?? usual }
+c.cpuCount = more("CORES", 4)
+c.memorySize = UInt64(more("MEMORY_GB", 3)) << 30 // like the phone
 let console = VZVirtioConsoleDeviceSerialPortConfiguration()
 console.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: FileHandle.standardOutput)
 c.serialPorts = [console]
@@ -24,7 +25,9 @@ final class Ends: NSObject, VZVirtualMachineDelegate {
 }
 let ends = Ends()
 do {
-    c.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: a[3]), readOnly: false))]
+    c.storageDevices = try a[3].split(separator: ",").map {
+        VZVirtioBlockDeviceConfiguration(attachment: try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: String($0)), readOnly: false))
+    }
     try c.validate()
 } catch { print("this cannot be started: \(error)"); exit(1) }
 let machine = VZVirtualMachine(configuration: c)

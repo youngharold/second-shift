@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# A whole computer on the cable of the virtual phone, see virtual.sh. It is a simulated one with a real
+# BIOS, and its USB device is the one that the phone's kernel makes: drive, keyboard and network card
+# in one. An old system on its disk starts when nobody presses a key.
+#   python3 virtual-pc.py old|new|secure [alone]
+# "alone": the phone is only a drive until BytesOS runs, for a BIOS that takes nothing else
+import fcntl, glob, os, random, re, socket, struct, subprocess, sys, threading, time
+kind = sys.argv[1]; d = "/pc/work"; os.makedirs(d, exist_ok=True); began = time.time(); fails = 0
+def say(*a): print(f"{time.time() - began:6.1f}", *a, flush=True)
+def ok(good, *a):
+    global fails; fails += not good; say("ok  " if good else "FAIL", *a); return good
+read = lambda f: open(f).read().strip() if os.path.exists(f) else ""
+phone = lambda *a: subprocess.run(a, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
+
+def tell(line):                                    # to the monitor of the simulator
+    u = socket.socket(socket.AF_UNIX); u.settimeout(5); u.connect(f"{d}/monitor"); u.sendall(line.encode() + b"\n"); time.sleep(0.4)
+    try: a = u.recv(65536).decode(errors="replace")
+    except OSError: a = ""
+    u.close(); return re.sub(r"\x1b\[[KD]", "", a).replace("(qemu) ", "")
+def shot(n): tell(f"screendump {d}/shots/{n}.png -f png")
+
+class Cable:                                       # what the phone's kernel offers goes into the computer
+    def __init__(self): self.now, self.n = None, 0
+    def look(self):
+        found = None
+        for i in glob.glob("/sys/bus/usb/devices/*/idProduct"):
+            p = os.path.dirname(i)
+            if read(i) == "0104" and read(p + "/idVendor") == "1d6b": found = (int(read(p + "/busnum")), int(read(p + "/devnum")))
+        if found == self.now or found and not found[1]: return   # it has no number while the computer resets it
+        if found:
+            self.n += 1; a = tell(f"device_add usb-host,id=cable{self.n},hostdevice=/dev/bus/usb/{found[0]:03d}/{found[1]:03d}")
+            say(f"the cable: the phone is device {found[1]}", *re.findall("Error.*", a))
+        else: say("the cable: nothing there"); tell(f"device_del cable{self.n}")
+        self.now = found
+    def watch(self):
+        while True:
+            try: self.look()
+            except (OSError, ValueError) as e: say("the cable:", e)
+            time.sleep(0.3)
+
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+def card(name):
+    t = open("/dev/net/tun", "r+b", buffering=0); fcntl.ioctl(t, 0x400454CA, struct.pack("16sH22x", name, 0x1002)); fcntl.ioctl(t, 0x400454CB, 1); t.close()
+    fcntl.ioctl(s, 0x8914, struct.pack("16sH22x", name, 0x1043))
+    for what, ip in (0x8916, "192.168.77.1"), (0x891C, "255.255.255.0"): fcntl.ioctl(s, what, struct.pack("16sH2x4s8x", name, socket.AF_INET, socket.inet_aton(ip)))
+
+os.makedirs(f"{d}/shots", exist_ok=True); card(b"lan")
+with open(f"{d}/sata", "wb") as f:                 # it writes a line and stands still, like any system that is not ours
+    f.truncate(3 << 30); text = b"AN OLD SYSTEM STARTS HERE"
+    f.write((b"\xfa\x31\xc0\x8e\xd8\xbe\x20\x7c\xac\x08\xc0\x74\x07\xb4\x0e\xcd\x10\xeb\xf5\x90\xf4\xeb\xfd".ljust(32, b"\0") + text).ljust(510, b"\0") + b"\x55\xaa")
+a = "/usr/bin/qemu-system-x86_64 -S -accel tcg,thread=multi -smp 2 -m 1536 -display none -vga std -nic none -device usb-ehci,id=usb -boot menu=on,splash-time=4000".split()
+a += ["-machine", "q35" + (",smm=on" if kind == "secure" else ""), "-monitor", f"unix:{d}/monitor,server,nowait", "-serial", f"file:{d}/serial"]
+if kind != "old":
+    ms = ".ms" if kind == "secure" else ""; subprocess.run(["cp", f"/usr/share/OVMF/OVMF_VARS_4M{ms}.fd", f"{d}/vars"], check=True)
+    a += ("-global driver=cfi.pflash01,property=secure,value=on ".split() if ms else []) + ["-drive", f"if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M{ms}.fd", "-drive", f"if=pflash,format=raw,file={d}/vars"]
+a += f"-netdev tap,id=l,ifname=lan,script=no,downscript=no -device {'e1000' if kind == 'old' else 'e1000e'},netdev=l".split()
+a += f"-drive if=none,id=s,format=raw,file={d}/sata -device ide-hd,drive=s,serial=TESTERS1,bootindex=1".split()
+
+def screen():                                      # what stands there, while the BIOS writes letters and no picture
+    m = re.findall(r"0x([0-9a-f]{4})\b", tell("xp /2000hx 0xb8000").split("\n", 1)[-1]); t = "".join(chr(int(x, 16) & 255) for x in m)
+    return "\n".join(re.sub("[^ -~]", " ", t[n:n + 80]).rstrip() for n in range(0, len(t), 80))
+def wait(what, most, every=0.5):
+    end = time.time() + most
+    while time.time() < end:
+        r = what()
+        if r: return r
+        time.sleep(every)
+    return None
+seen = lambda word: lambda: next((l for l in read("/tmp/seen").splitlines() if word in l), None)
+eye = None
+def follow():
+    global eye
+    if eye: eye.kill(); eye.wait()
+    eye = subprocess.Popen(["start.test", "-test.run", "^TestFollowForReal$"], env={**os.environ, "HOWFAR": "/"}, stdout=open("/tmp/seen", "w"), stderr=subprocess.STDOUT)
+
+phone("plug", "on", "900"); wait(lambda: os.path.exists("/tmp/plug-on"), 40)
+q = subprocess.Popen(a, stdout=open(f"{d}/qemu", "w"), stderr=subprocess.STDOUT); wait(lambda: os.path.exists(f"{d}/monitor"), 20)
+cable = Cable(); cable.look(); threading.Thread(target=cable.watch, daemon=True).start()
+
+heard = lambda: (read("/tmp/keys-heard").split() + ["", "0", "0", "0"])[:4]    # KEY PRESSED HEARD WAITS, see initramfs/keys
+def letters(since):                                # what a newer BIOS writes, from its serial port
+    b = open(f"{d}/serial", "rb").read()[since:].decode(errors="replace"); return [x.strip() for x in re.split(r"\x1b\[[0-9;?]*[A-Za-z]|[\r\n]", b) if x.strip(" -|/\\+>v^")]
+
+# First the phone presses the key, as after a tap on the maker of the computer
+key = {"old": "Esc"}.get(kind, "F2"); alone = "alone" in sys.argv
+if alone:
+    phone("plug", "alone"); ok(wait(lambda: os.path.exists("/tmp/plug-alone") and cable.n > 1, 20), "the phone is only a drive"); time.sleep(1)
+    follow(); tell("cont"); say("it is switched on")
+else: follow(); phone("keys", "start", key, "12"); tell("cont"); say("it is switched on, and the phone presses", key)
+if kind == "old" and alone:
+    if ok(wait(lambda: "Press ESC" in screen(), 20, 0.1), "its BIOS begins"): tell("sendkey esc"); wait(lambda: "Select boot device" in screen(), 10); shot("menu")
+    m = re.search(r"(\d)\. (USB.*BytesOS.*)", screen()); ok(m, "the phone stands in its menu:", m and m[2]); m and tell("sendkey " + m[1])
+elif alone: say("     nothing else can start there")
+elif kind == "old":
+    r = wait(lambda: next((x for x in ("Select boot device", "AN OLD SYSTEM") if x in screen()), None), 30); shot("key"); say("     its screen says:", r)
+    h = wait(lambda: heard()[3] >= "3" and heard(), 5); ok(h and h[2] == "0" and r == "AN OLD SYSTEM", "it takes only our drive and no key, and the phone has noticed:", *heard())
+    if r != "Select boot device":                  # somebody does it at the keyboard of the computer
+        phone("keys", "stop"); follow(); tell("system_reset"); wait(lambda: "Press ESC" in screen(), 20, 0.1); tell("sendkey esc"); wait(lambda: "Select boot device" in screen(), 10); shot("menu")
+    m = re.search(r"(\d)\. (USB.*BytesOS.*)", screen()); ok(m, "the phone stands in its menu:", m and m[2])
+    if m: tell("sendkey " + m[1])
+else:                                              # this one hears the phone, and nobody touches the computer
+    h = wait(lambda: heard()[2] != "0" and heard(), 25); ok(h, "it takes the keys of the phone:", *heard())
+    ok(wait(lambda: any("Boot Manager" in x for x in letters(0)), 20), "and opens its settings"); time.sleep(1); shot("key"); size = os.path.getsize(f"{d}/serial")
+    say("     phone:", phone("keys", "press", "Down", "Down", "Enter").replace("\n", ", ")); time.sleep(2); shot("menu")
+    m = [x for x in letters(size) if re.match(r"(UEFI|EFI) ", x)]; m = list(dict.fromkeys(m)); say("     its menu:", *m)
+    n = next((i for i, x in enumerate(m) if "BytesOS" in x), None); ok(n is not None, "the phone stands in its menu"); follow()
+    say("     phone:", phone("keys", "press", *["Down"] * (n or 0), "Enter").replace("\n", ", "))
+r = wait(seen("it runs BytesOS"), 150); ok(r, "the phone sees:", r); shot("runs"); r or say(read("/tmp/seen")[-2500:])
+if alone: ok(wait(lambda: not os.path.exists("/tmp/plug-alone"), 60), "the phone is everything again, by itself")
+c = read("/tmp/plug-on"); say("     plug:", *read("/tmp/plug.log").splitlines())
+eye.kill(); eye.wait()
+p = subprocess.Popen(["start.test", "-test.run", "^TestRealCopy$", "-test.v", "-test.timeout", "20m"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "CARD": c, "DRIVE": "/data/plug/plug.img", "OBEYS": ""})
+def until(word):
+    while l := p.stdout.readline():
+        if l.startswith(word): return l.split()
+        if not l.startswith("==="): say("     phone:", l.rstrip())
+    shot("ended"); ok(False, "the phone ended before", word); say(read("/tmp/plug.log")); q.kill(); sys.exit(1)
+def do(line, word): p.stdin.write(line + "\n"); p.stdin.flush(); return until(word)
+def look(want, most, last=None):
+    end = time.time() + most
+    while True:
+        g = do("look", "IT")
+        if g[1] == want and last in (None, g[-1]) or time.time() > end: return g
+        time.sleep(1)
+g = until("DISK"); ok(g[1].startswith("sda"), "the phone knows its disks over the cable:", *g[1:]); shot("met")
+g = do("copy sda", "COPIED"); ok(g[-2:] == ["plug", "off"], "the phone has put BytesOS there:", *g[1:]); shot("copied")
+g = look("here", 40); ok(g[1] == "here", "it answers in the house:", *g[1:])
+at = time.time(); phone("plug", "off"); say("     the phone is taken off"); g = look("here", 200, "proof")
+ok(g[1] == "here" and g[-1] == "proof", f"it has started from its own disk, {time.time() - at:.0f} s later:", *g[1:]); shot("alone")
+say("     plug:", *read("/tmp/plug.log").splitlines()); e = read(f"{d}/qemu"); e and say("     simulator:", e[-600:]); p.kill(); q.kill(); say("PASS" if not fails else "NOT PASSED"); sys.exit(fails > 0)

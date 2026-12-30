@@ -40,7 +40,7 @@ The four large cores stay off on purpose. They use the most power, and they are 
 - **[own-model](initramfs/own-model):** a small language model on the phone itself, for the moments when nothing stronger can be reached. `tools/put-model.sh` puts it there. With `tools/put-mind.sh` it also goes along when the phone [puts BytesOS on a computer](https://github.com/youngharold/bytesos/blob/main/docs/plug.md#copy-yourself). [What it can do](https://github.com/youngharold/bytesos/blob/main/docs/small-models.md)
 - **[mic](initramfs/mic.c), [sound](initramfs/sound), [listen](initramfs/listen):** the phone's microphones, the processor and the chip behind them, and one spoken sentence as text, worked out on the phone. The microphone is on only while `listen` runs, whatever ends it. `tools/put-hear.sh` brings the part that understands speech. [How it works](https://github.com/youngharold/bytesos/blob/main/docs/voice.md)
 - **[plug](initramfs/plug):** makes the phone the drive, keyboard and network card from which an old computer starts BytesOS. The computer can only read that drive, and it never gets the phone's own USB shell, also not after a restart. [How it works](https://github.com/youngharold/bytesos/blob/main/docs/plug.md)
-- **[keys](initramfs/keys):** makes the phone a USB keyboard for the computer it is plugged into, in the simple language a BIOS understands. The first piece of a phone that starts old computers. Tried on one computer that was already running, not in a BIOS yet.
+- **[keys](initramfs/keys):** makes the phone a USB keyboard for the computer it is plugged into, in the simple language a BIOS understands. The first piece of a phone that starts old computers. Tried on one computer that was already running, and with the BIOS of [simulated ones](tools/virtual-pc.py): a UEFI takes its keys, the old kind only looks at the drive beside it. The phone notices which of the two it is.
 - **[watcher](watcher/):** one Go program without other libraries. It looks at web pages, ports and certificates, waits for three failures in a row before it believes one, and can tell a broken website from a broken internet connection or name server at home. How to set it up: [docs/watcher.md](docs/watcher.md).
 
 ## Nightlight: a whole system in 21 KB
@@ -75,7 +75,10 @@ On an Apple silicon Mac, [tools/try-vm.swift](tools/try-vm.swift) starts the sam
 ```sh
 MORE=configs/virtual.config tools/build.sh virtual    # once
 tools/virtual.sh START.TEST PLUG.IMG                  # about six minutes
+tools/virtual.sh START.TEST PLUG.IMG whole@secure     # about two and a half
 ```
+
+With `whole@old`, `whole@new` or `whole@secure` a whole simulated computer is on that cable. Its USB device is the one that the phone's kernel makes, with drive, keyboard and network card in one. The phone presses the key for its menu, the computer starts BytesOS from the phone, the phone puts it on the disk and is taken off, and the computer starts again without it. With `whole@old@alone` the phone is only a drive until BytesOS runs.
 
 > [!WARNING]
 > Starting it needs an unlocked bootloader, and unlocking **erases the phone**. This is experimental work on old hardware with an old battery. Use a phone you can afford to lose, and look at its battery first.

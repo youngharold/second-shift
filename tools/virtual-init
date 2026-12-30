@@ -7,6 +7,13 @@ mount -t configfs c /sys/kernel/config
 echo "=== $(uname -r), $(nproc) cores, pages of $(getconf PAGESIZE 2>/dev/null || echo 4096)"
 mount -t ext4 /dev/vda /data || { echo "NOT PASSED: no storage"; poweroff -f; }
 mkdir -p /sys/kernel/config/usb_gadget/ss
+whole=$(sed -n 's/.*whole@\([^ ]*\).*/\1/p' /proc/cmdline)
+if [ -n "$whole" ]; then # a whole computer on the cable, see virtual-pc.py
+    mkdir -p /pc; mount -t ext4 /dev/vdb /pc; ln -s /pc/usr /usr; ln -s /pc/usr/lib /lib; ip link set lo up
+    /usr/bin/python3 /pc/virtual-pc.py $(echo "$whole" | tr @ ' ') 2>&1 && echo "computer: PASS"
+    tar c -C /pc/work/shots . >/dev/vdc; dmesg | grep -iE "oops|BUG:|WARNING:|Call trace" | head -5
+    sync; poweroff -f
+fi
 plug on 900; n=0
 until [ -b /dev/sda ] || [ $n -gt 60 ]; do sleep 1; n=$((n + 1)); done
 sed 's/^/=== /' /tmp/plug.log; cat /sys/class/udc/*/state
