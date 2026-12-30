@@ -2,7 +2,7 @@
 # A whole computer on the cable of the virtual phone, see virtual.sh. It is a simulated one with a real
 # BIOS, and its USB device is the one that the phone's kernel makes: drive, keyboard and network card
 # in one. An old system on its disk starts when nobody presses a key.
-#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small] [desk] [hub] [pulled|late] [again]
+#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small] [desk] [hub] [walk] [pulled|late] [again]
 # "alone": the phone is only a drive until BytesOS runs, for a BIOS that takes nothing else
 # "usb3": its socket is the newer kind (xHCI), as in most computers since about 2012
 # "slow": the cable runs at the speed of USB 1.1, 12 Mbit/s. Many old BIOSes do that on every socket
@@ -12,6 +12,7 @@
 # "desk": a keyboard, a mouse and a stick that could start as well are in its USB sockets, beside the phone
 # "hub": the phone is in an old USB hub, as some keyboards and monitors have one. Only with "slow",
 #   because the simulated hub is no faster than that
+# "walk": somebody taps the maker on the phone first and switches the computer on 50 seconds later
 # "pulled": the cable comes out while it loads, and is back after some seconds. Then somebody starts it
 #   anew. With "usb3" it comes out when all is loaded, and what stands there then hears no keys
 # "late": it comes out when all is loaded, and nobody does anything but put it in again. Not with "old":
@@ -32,6 +33,7 @@ def tell(line):                                    # to the monitor of the simul
     u.close(); return re.sub(r"\x1b\[[KD]", "", a).replace("(qemu) ", "")
 def shot(n): tell(f"screendump {d}/shots/{n}.png -f png")
 
+on = False
 class Cable:                                       # what the phone's kernel offers goes into the computer
     def __init__(self): self.now, self.n = None, 0
     def look(self):
@@ -39,7 +41,7 @@ class Cable:                                       # what the phone's kernel off
         for i in glob.glob("/sys/bus/usb/devices/*/idProduct"):
             p = os.path.dirname(i)
             if read(i) == "0104" and read(p + "/idVendor") == "1d6b": found = (int(read(p + "/busnum")), int(read(p + "/devnum")))
-        if found == self.now or found and not found[1]: return   # it has no number while the computer resets it
+        if found == self.now or found and not (on and found[1]): return   # it has no number while the computer resets it
         if found:
             self.n += 1; a = tell(f"device_add usb-host,id=cable{self.n},hostdevice=/dev/bus/usb/{found[0]:03d}/{found[1]:03d}" + (",bus=usb.0,port=8.2" if "hub" in sys.argv else ""))
             say(f"the cable: the phone is device {found[1]}", *re.findall("Error.*", a))
@@ -96,9 +98,20 @@ def follow():
 def tap(*what): eye.stdin.write(" ".join(what) + "\n"); eye.stdin.flush()       # as fast as somebody can
 page = lambda: (read("/tmp/seen").splitlines() or [""])[-1]
 
+def off():                                         # nobody is there yet, and the port of the phone sleeps, as when a real computer is off
+    for i in glob.glob("/sys/bus/usb/devices/*/idProduct"):
+        if read(i) != "0104": continue
+        p = os.path.dirname(i)
+        for x in glob.glob(p + "/*:*/driver/unbind"): open(x, "w").write(x.split("/")[-3])   # our own kernel wants its keys
+        for k, v in ("autosuspend_delay_ms", "0"), ("control", "on"), ("control", "auto"): open(f"{p}/power/{k}", "w").write(v)
+    return read((glob.glob("/sys/class/udc/*/device/gadget*/suspended") or [""])[0]) == "1"
+def switch_on():                                   # now it is on the cable as well
+    global on
+    on = True; wait(lambda: cable.now, 10); tell("cont"); say("it is switched on")
 phone("plug", "on", "3600"); wait(lambda: os.path.exists("/tmp/plug-on"), 40)
 q = subprocess.Popen(a, stdout=open(f"{d}/qemu", "w"), stderr=subprocess.STDOUT); wait(lambda: os.path.exists(f"{d}/monitor"), 20)
 cable = Cable(); cable.look(); threading.Thread(target=cable.watch, daemon=True).start()
+ok(wait(off, 15), "the computer is off, and the phone's port sleeps")
 
 heard = lambda: (read("/tmp/keys-heard").split() + ["", "0", "0", "0"])[:4]    # KEY PRESSED HEARD WAITS, see initramfs/keys
 def letters(since):                                # what a newer BIOS writes, from its serial port
@@ -118,10 +131,12 @@ def by_phone(since=0):                             # this one hears the phone, a
 # First the phone presses the key, as after a tap on the maker of the computer
 alone = "alone" in sys.argv
 if alone:
-    phone("plug", "alone"); ok(wait(lambda: os.path.exists("/tmp/plug-alone") and cable.n > 1, 20), "the phone is only a drive"); time.sleep(1)
-    follow(); tell("cont"); say("it is switched on")
+    phone("plug", "alone"); ok(wait(lambda: os.path.exists("/tmp/plug-alone"), 20), "the phone is only a drive"); time.sleep(1); wait(off, 15)
+    follow(); switch_on()
 else:                                              # on a board of ASUS it is Esc, and so it is here
-    follow(); wait(seen("Tap its maker"), 20); tap("ASUS"); ok(wait(seen("I am pressing its key"), 10), "somebody taps the maker on the phone"); tell("cont"); say("it is switched on")
+    follow(); wait(seen("Tap its maker"), 20); tap("ASUS"); ok(wait(seen("I press its key"), 10), "somebody taps the maker on the phone")
+    if "walk" in sys.argv: time.sleep(50); say("     the page:", page())
+    switch_on()
 if kind == "old" and alone:
     if ok(wait(lambda: "Press ESC" in screen(), 20, 0.1), "its BIOS begins"): tell("sendkey esc"); wait(lambda: "Select boot device" in screen(), 10); shot("menu")
     m = re.search(r"(\d)\. (USB.*BytesOS.*)", screen()); ok(m, "the phone stands in its menu:", m and m[2]); m and tell("sendkey " + m[1])
@@ -144,7 +159,7 @@ if late or "pulled" in sys.argv:
     say("     its screen:", " / ".join(x.strip() for x in screen().splitlines() if x.strip())[-300:])
     if not late:
         size = os.path.getsize(f"{d}/serial"); say("somebody starts it anew"); mark = len(read("/tmp/seen"))
-        tap("Once_more"); ok(wait(seen("I am pressing its key"), 5) or kind == "old", "the phone presses its key again")
+        tap("Once_more"); ok(wait(seen("I press its key"), 5) or kind == "old", "the phone presses its key again")
         if kind == "old": by_hand()
         else: tell("system_reset"); by_phone(size)
 r = late or wait(seen("BytesOS runs there and wakes"), 1100 if "usb1" in sys.argv else 240 if "slow" in sys.argv else 150); ok(r, "the phone says:", r); ok(not os.path.exists("/tmp/keys.pid"), "and presses nothing any more"); shot("runs"); r or say(read("/tmp/seen")[-2500:])
@@ -174,7 +189,7 @@ ok(g[1] == "here" and g[-1] == "proof", f"it has started from its own disk, {tim
 if "again" in sys.argv:                            # both drives have the same number now, and the phone's has to win
     p.kill(); p.wait(); phone("plug", "on", "3600"); wait(lambda: os.path.exists("/tmp/plug-on") and cable.n, 40); time.sleep(4); shot("plugged"); say("     the phone is plugged in again")
     p = talk(); threading.Timer(25, p.kill).start(); say("     while it runs from its own disk, it says to the phone:", next((l.strip() for l in p.stdout if l.startswith("DISK")), "nothing")); p.kill(); p.wait()
-    follow(); wait(seen("Tap its maker"), 20); say("     its page:", page()); tap("ASUS"); wait(seen("I am pressing its key"), 10); size = os.path.getsize(f"{d}/serial") if kind != "old" else 0
+    follow(); wait(seen("Tap its maker"), 20); say("     its page:", page()); tap("ASUS"); wait(seen("I press its key"), 10); size = os.path.getsize(f"{d}/serial") if kind != "old" else 0
     if kind == "old": by_hand()
     else: tell("system_reset"); by_phone(size)
     r = wait(seen("BytesOS runs there and"), 150); ok(r, "the phone says:", r); r or say(read("/tmp/seen")[-2500:]); shot("again")

@@ -4,7 +4,9 @@
 #   keys on            adds a keyboard to the phone's USB functions
 #   keys press F12 ... presses these keys, one after the other
 #   keys start F12 [s] presses one key twice a second for s seconds (20), for
-#                      the moment after a computer is switched on
+#                      the moment after a computer is switched on. The seconds
+#                      count from when it begins to talk to the phone, and anew
+#                      when it does so again. It waits five minutes for that
 #   keys stop          ends a start that is still pressing
 #   keys off           takes the keyboard away again
 #   keys function DIR  only makes the function, for plug
@@ -12,9 +14,10 @@
 # The keyboard speaks the simple "boot" language that a BIOS understands. on,
 # off and start go on by themselves, because the USB shell ends when the
 # computer lets go of the cable. What they did is in /tmp/keys.log. While start
-# presses, /tmp/keys-heard says "KEY PRESSED HEARD WAITS": how often since the
-# computer has taken the phone, how often it took the key, and for how many
-# seconds it has taken nothing. The start screen reads it while the phone is a plug.
+# presses, /tmp/keys-heard says "KEY PRESSED HEARD WAITS QUIET": how often since the
+# computer has taken the phone, how often it took the key, for how many seconds
+# it has taken nothing, and 1 when nothing is pressed until the computer starts
+# anew. The start screen reads it while the phone is a plug.
 export PATH=/bin
 c=/sys/kernel/config/usb_gadget; g=$c/ss
 # As a plug the phone already has a keyboard, see plug
@@ -79,14 +82,14 @@ code() { # USB numbers of the keys, in the way printf wants them
 
 # A computer that is off or does not listen takes nothing, so do not wait for it
 send() { [ -c $dev ] && timeout 1 sh -c "printf '\\000\\000$1\\000\\000\\000\\000\\000' >$dev" 2>/dev/null; }
-held=""; most_tries=10; show=""; since=""
+held=""; most_tries=10; show=""; since=""; from=""; quiet=0
 up() { cut -d. -f1 /proc/uptime; }
 # A computer that is switched off can still give power. Its port sleeps then
 awake() { grep -q configured /sys/class/udc/*/state && [ "$(cat /sys/class/udc/*/device/gadget*/suspended 2>/dev/null)" != 1 ]; }
 tell() {
     [ -n "$show" ] && current || return 0
-    if awake; then since=${since:-$(up)}; else since=$(up); n=0; heard=0; fi
-    echo "$show $n $heard $(($(up) - since))" >/tmp/keys-heard
+    if awake; then since=${since:-$(up)}; else since=$(up); n=0; heard=0; from=""; quiet=0; fi
+    echo "$show $n $heard $(($(up) - since)) $quiet" >/tmp/keys-heard
 }
 # A report waits in the phone until the computer fetches it. So the first one
 # only shows that there is room, and the second one that the first was taken.
@@ -147,10 +150,18 @@ start)
     # Where Esc opens the start menu, a later Esc closes it again
     most=999; [ "$2" = Esc ] && most=4
     held=1 # whoever pressed before may have been stopped half way
-    n=0; heard=0; all=0; show=$2; tell; end=$(($(up) + ${3:-20}))
-    while [ "$(up)" -lt $end ] && [ $heard -lt $most ] && [ $all -lt $((most + 3)) ] && [ -n "$(cat $g/UDC)" ] && current; do
+    # Somebody has to walk to the computer first, and an old one looks at its memory before its USB. What
+    # is on already hears the key for nothing, until somebody starts it anew
+    n=0; heard=0; all=0; show=$2; tell; end=$(($(up) + ${WAIT:-300})); times=0
+    while now=$(up); [ $now -lt $end ] && [ $all -lt $((most + 3)) ] && [ -n "$(cat $g/UDC)" ] && current; do
         # Nobody there yet: only look, or the release would wait ten times
-        if awake; then n=$((n + 1)); press "$k" && { all=$((all + 1)); heard=$((heard + 1)); since=""; }; fi
+        if awake; then
+            [ -n "$from" ] || { from=$now; times=$((times + 1)); [ $times -le 5 ] || break; } # one that comes and goes for ever is no start
+            if [ $((now - from)) -lt ${3:-20} ] && [ $heard -lt $most ]; then
+                n=$((n + 1)); press "$k" && { all=$((all + 1)); heard=$((heard + 1)); since=""; }
+            else quiet=1
+            fi
+        fi
         tell
         usleep 440000
     done

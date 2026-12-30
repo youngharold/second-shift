@@ -44,8 +44,30 @@ ok "stopped half way, no key stays down, however late it asks again" '[ "$(last)
 n=$(wc -l <got); sleep 2; ok "and then it is quiet" '[ "$(wc -l <got)" = "$n" ]'
 
 fresh; : >listens; /t/keys start Esc 30 >/dev/null; sleep 8
-ok "Esc comes four times, a fifth would close the menu" '[ "$(grep -vc "^.000$" got)" = 4 ] && [ ! -e /tmp/keys.pid ]'
+ok "Esc comes four times, a fifth would close the menu" '[ "$(grep -vc "^.000$" got)" = 4 ]'
+echo addressed >$port/state; sleep 1; echo configured >$port/state; sleep 5
+ok "what was on is started anew: it comes again, but not for ever" '[ "$(grep -vc "^.000$" got)" = 7 ] && [ ! -e /tmp/keys.pid ]'
 
 fresh; : >listens; /t/keys start Esc 30 >/dev/null; sleep 1; echo addressed >$port/state; sleep 1; echo configured >$port/state; sleep 7
 ok "when it takes the phone anew, the keys before that do not count" '[ "$(heard 3)" -ge 2 ] && [ "$(grep -vc "^.000$" got)" -le 7 ]'
+
+fresh; : >listens; echo addressed >$port/state; /t/keys start F12 3 >/dev/null; sleep 6
+ok "somebody walks to the computer, and nothing is over by then" '[ -e /tmp/keys.pid ] && [ ! -s got ]'
+echo configured >$port/state; sleep 5; n=$(grep -vc "^.000$" got); sleep 2
+ok "when they are over, it says so" '[ "$(heard 5)" = 1 ]'
+ok "the seconds count from when it hears us" '[ $n -ge 3 ] && [ "$(grep -vc "^.000$" got)" = $n ] && [ "$(last)" = "\\000" ]'
+echo addressed >$port/state; sleep 1; echo configured >$port/state; sleep 2
+ok "and they begin anew when it starts anew" '[ "$(grep -vc "^.000$" got)" -ge $((n + 2)) ]'
+again() { echo addressed >$port/state; sleep 1; echo configured >$port/state; sleep 1; }
+again; again; again; ok "the fifth time as well" '[ -e /tmp/keys.pid ]'; again
+ok "one that comes and goes for ever is no start" 'sleep 1; [ ! -e /tmp/keys.pid ] && [ "$(last)" = "\\000" ]'
+
+fresh; /t/keys start F12 4 >/dev/null; sleep 1 # it takes nothing and crashes with a key on its way. That is let go for ten seconds
+echo addressed >$port/state; rm -f port; sleep 5; echo configured >$port/state; : >listens; : >got; sleep 8
+ok "it crashes with a key on its way, and the key comes again" '[ "$(grep -vc "^.000$" got)" -ge 3 ]'
+
+fresh; echo addressed >$port/state; WAIT=3 /t/keys start F12 3 >/dev/null; sleep 5
+ok "nobody comes, and one day it ends" '[ ! -e /tmp/keys.pid ]'
+/t/keys start F12 3 >/dev/null; sleep 5; ok "but not soon" '[ -e /tmp/keys.pid ]'
+echo "" >$u/UDC; sleep 2; ok "the phone is no plug any more, and it ends at once" '[ ! -e /tmp/keys.pid ]'; echo usb >$u/UDC
 [ $bad = 0 ] && echo "all rules work"; exit $bad
