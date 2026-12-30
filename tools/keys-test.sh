@@ -9,7 +9,8 @@ mknod /dev/hidg0 c 1 3; echo 1:0 >$u/functions/hid.0/dev; echo usb >$u/UDC; echo
 echo configured >$port/state; echo 0 >$port/device/gadget.0/suspended
 cat >/t/send <<'E'
 send() {
-    j=0; while [ -e /t/port ] && [ $j -lt 10 ]; do usleep 100000; j=$((j + 1)); done
+    m=10; [ -z "${2:-}" ] || m=3
+    j=0; while [ -e /t/port ] && [ $j -lt $m ]; do usleep 100000; j=$((j + 1)); done
     [ ! -e /t/port ] || return 1
     echo "$1" >/t/port.new; mv /t/port.new /t/port
 }
@@ -50,6 +51,9 @@ ok "what was on is started anew: it comes again, but not for ever" '[ "$(grep -v
 
 fresh; : >listens; /t/keys start Esc 30 >/dev/null; sleep 1; echo addressed >$port/state; sleep 1; echo configured >$port/state; sleep 7
 ok "when it takes the phone anew, the keys before that do not count" '[ "$(heard 3)" -ge 2 ] && [ "$(grep -vc "^.000$" got)" -le 7 ]'
+
+fresh; /t/keys start Esc 30 >/dev/null; i=0; while [ $i -lt 12 ]; do usleep 700000; rm -f port; i=$((i + 1)); done
+ok "what a new start throws away was not heard" '[ "$(heard 3)" = 0 ] && [ "$(heard 4)" -ge 3 ] && [ -e /tmp/keys.pid ]'
 
 fresh; : >listens; echo addressed >$port/state; /t/keys start F12 3 >/dev/null; sleep 6
 ok "somebody walks to the computer, and nothing is over by then" '[ -e /tmp/keys.pid ] && [ ! -s got ]'

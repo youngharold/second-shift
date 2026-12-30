@@ -2,7 +2,7 @@
 # A whole computer on the cable of the virtual phone, see virtual.sh. It is a simulated one with a real
 # BIOS, and its USB device is the one that the phone's kernel makes: drive, keyboard and network card
 # in one. An old system on its disk starts when nobody presses a key.
-#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small] [desk] [hub] [walk] [pulled|late] [again]
+#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small] [desk] [hub] [walk] [drowsy] [pulled|late] [again]
 # "alone": the phone is only a drive until BytesOS runs, for a BIOS that takes nothing else
 # "usb3": its socket is the newer kind (xHCI), as in most computers since about 2012
 # "slow": the cable runs at the speed of USB 1.1, 12 Mbit/s. Many old BIOSes do that on every socket
@@ -13,12 +13,11 @@
 # "hub": the phone is in an old USB hub, as some keyboards and monitors have one. Only with "slow",
 #   because the simulated hub is no faster than that
 # "walk": somebody taps the maker on the phone first and switches the computer on 50 seconds later
-# "pulled": the cable comes out while it loads, and is back after some seconds. Then somebody starts it
-#   anew. With "usb3" it comes out when all is loaded, and what stands there then hears no keys
-# "late": it comes out when all is loaded, and nobody does anything but put it in again. Not with "old":
-#   its start program is not quite at the end by then, gives up, and the old system starts
+# "drowsy": its BIOS takes the phone and then does not look at the keyboard for eight seconds. Not with "old"
+# "pulled": the cable comes out while it loads, and is back after some seconds. Then somebody starts it anew
+# "late": it comes out when BytesOS begins there, and nobody does anything but put it in again
 # "again": at the end the phone is plugged in once more, now that the disk has BytesOS as well
-import fcntl, glob, hashlib, os, random, re, socket, struct, subprocess, sys, threading, time
+import fcntl, glob, hashlib, os, random, re, select, socket, struct, subprocess, sys, threading, time
 kind = sys.argv[1]; d = "/pc/work"; os.makedirs(d, exist_ok=True); began = time.time(); fails = 0
 def say(*a, sep=" "): print(f"{time.time() - began:6.1f}", *a, sep=sep, flush=True)
 def ok(good, *a):
@@ -43,7 +42,7 @@ class Cable:                                       # what the phone's kernel off
             if read(i) == "0104" and read(p + "/idVendor") == "1d6b": found = (int(read(p + "/busnum")), int(read(p + "/devnum")))
         if found == self.now or found and not (on and found[1]): return   # it has no number while the computer resets it
         if found:
-            self.n += 1; a = tell(f"device_add usb-host,id=cable{self.n},hostdevice=/dev/bus/usb/{found[0]:03d}/{found[1]:03d}" + (",bus=usb.0,port=8.2" if "hub" in sys.argv else ""))
+            self.n += 1; a = tell(f"device_add usb-host,guest-resets-all=on,id=cable{self.n},hostdevice=/dev/bus/usb/{found[0]:03d}/{found[1]:03d}" + (",bus=usb.0,port=8.2" if "hub" in sys.argv else ""))
             say(f"the cable: the phone is device {found[1]}", *re.findall("Error.*", a))
         else: say("the cable: nothing there"); tell(f"device_del cable{self.n}")
         self.now = found
@@ -108,6 +107,10 @@ def off():                                         # nobody is there yet, and th
 def switch_on():                                   # now it is on the cable as well
     global on
     on = True; wait(lambda: cable.now, 10); tell("cont"); say("it is switched on")
+    if "drowsy" in sys.argv:                       # it takes the phone, which is over in a moment: the kernel says so
+        f = open(glob.glob("/sys/class/udc/*/state")[0]); f.read(); p = select.poll(); p.register(f, select.POLLPRI | select.POLLERR); n = 0
+        while p.poll(200 if n else 20000): n += 1; f.seek(0); f.read()
+        tell("stop"); ok(n, "its BIOS takes the phone"); time.sleep(8); say("     and does not look at the keyboard:", *heard(), page()[:180]); tell("cont")
 phone("plug", "on", "3600"); wait(lambda: os.path.exists("/tmp/plug-on"), 40)
 q = subprocess.Popen(a, stdout=open(f"{d}/qemu", "w"), stderr=subprocess.STDOUT); wait(lambda: os.path.exists(f"{d}/monitor"), 20)
 cable = Cable(); cable.look(); threading.Thread(target=cable.watch, daemon=True).start()
@@ -148,7 +151,7 @@ elif kind == "old":
 else: by_phone()
 late = "late" in sys.argv
 if late or "pulled" in sys.argv:
-    r = wait(seen("all is loaded" if late or "usb3" in sys.argv else "it loads: "), 100); time.sleep(0.5 if late or "usb3" in sys.argv else 3); size = len(read("/tmp/seen")); port = glob.glob("/sys/bus/usb/devices/*-0:1.0/*-port1/disable")[0]
+    r = wait(seen("BytesOS runs there" if late else "it loads: "), 100); time.sleep(0 if late else 0.5 if "usb3" in sys.argv else 3); size = len(read("/tmp/seen")); port = glob.glob("/sys/bus/usb/devices/*-0:1.0/*-port1/disable")[0]
     state = lambda: " ".join(read(x) for x in glob.glob("/sys/class/udc/*/state") + glob.glob("/sys/class/udc/*/device/gadget.*/suspended"))
     says = lambda: (read("/tmp/seen")[size:].splitlines() or [page()])[-1][:330]
     def out(yes): open(port, "w").write("1" if yes else "0"); say("the cable is", "out" if yes else "back", "| the phone's port:", state())
