@@ -167,7 +167,7 @@ def by_taps(n):                                    # what somebody does who has 
     then("Yes,_erase_it", "BytesOS is on it done", 200, "BytesOS is on its disk")
     photo("done"); say("     the page:", page()[:500]); comes("You are off", 60, "the phone may be taken off"); at = time.time()
     if comes("answers me. It needs me no more", 240, "it has started from its own disk and answers the phone"): say(f"     {time.time() - at:.0f} s later:", page()[:400])
-    if n == 2: ok('I call this one "' in page(), "it has a name of its own, because there are two of this kind")
+    if n == 2: ok('from now on, and this one is "' in page(), "both have names of their own, because there are two of this kind")
     shot("alone"); photo("alone"); then("You_are_off", "Be the plug", 40, "and the phone is ready for the next one"); photo("next")
 if taps:
     every = [q]; follow(); r = wait(seen("Start a computer"), 20); time.sleep(2); say("     its first page:", page()[:300]); photo("home")
