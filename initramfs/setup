@@ -52,8 +52,11 @@ usb() {
 }
 if usb; then say "USB shell ready"; else say "no USB controller found"; fi
 
-# The other small cores, one at a time. Stop at the first one that fails.
-for n in 1 2 3; do
+# The other small cores, one at a time. Stop at the first one that fails. In a
+# careful start they stay asleep, see at-home
+i=0
+while [ "$home" = 1 ] && [ ! -e /tmp/at-home ] && [ ! -e /tmp/no-storage ] && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+[ -e /tmp/careful ] || for n in 1 2 3; do
     wake-core $n >/dev/null 2>&1 || { say "core $n did not start"; break; }
 done
 touch /tmp/setup-done

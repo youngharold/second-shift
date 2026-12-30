@@ -6,9 +6,12 @@
 #
 # A crash then starts this system again and not the fastboot menu, because there
 # may be no computer to talk to the menu. But a system that crashes at every
-# start needs somebody: /data/starts counts them, ten minutes without a crash
-# set it back to 0, and after three bad ones in a row the menu is the better
-# place. So this comes early, before USB and the other cores.
+# start needs somebody: /data/starts counts them, and ten minutes without a
+# crash set it back to 0. After three bad ones in a row comes a careful one,
+# with nothing but the screen, the battery and USB: no other cores, no Wi-Fi, no
+# watcher. It says so on the screen, and an hour later all is tried again. Only
+# when that one crashes, too, the menu is the better place. So this comes early,
+# before USB and the other cores.
 #
 # If the system runs but the work does not succeed, a new start may help: after
 # an hour without the internet, then after two, four and six. /tmp/hands-off
@@ -21,7 +24,7 @@ write() { echo "$2" >"$1.new" && sync && mv "$1.new" "$1" && sync; }
 
 i=0
 until why=$(storage 2>&1); do
-    i=$((i + 1)); [ $i -ge 10 ] && { say "$why"; touch /tmp/storage-seen; exit 1; }
+    i=$((i + 1)); [ $i -ge 10 ] && { say "$why"; touch /tmp/storage-seen /tmp/no-storage; exit 1; }
     sleep 5
 done
 touch /tmp/storage-seen # setup waits for this
@@ -41,14 +44,15 @@ done
 
 # When nothing can be written, nothing can be counted. Then it works all the
 # same, and the note for the menu stays: a crash ends there
-if [ "$n" -gt 3 ] && write /data/starts 0; then
+if [ "$n" -gt 4 ] && write /data/starts 0; then
     # On the cable of a strange computer the menu would obey that computer
-    [ ! -e /data/plug/strange ] || { say "three starts in a row ended badly, off"; sleep 1; poweroff -f; }
-    say "three starts in a row ended badly, to the menu"
+    [ ! -e /data/plug/strange ] || { say "four starts in a row ended badly, off"; sleep 1; poweroff -f; }
+    say "four starts in a row ended badly, to the menu"
     sleep 1; to-menu
 fi
 if write /data/starts "$n"; then
     devmem 0xfe87f65c 32 0x77665501 2>/dev/null
+    [ "$n" != 4 ] || { touch /tmp/careful; say "three starts in a row ended badly, so only the screen, the battery and USB this time"; }
 else
     say "cannot count the starts"
 fi
@@ -67,6 +71,13 @@ until [ -e /tmp/setup-done ] || [ $i -ge 60 ]; do sleep 1; i=$((i + 1)); done
 touch /tmp/stay
 # On its own, so that the hour below also counts when this hangs
 (
+    if [ -e /tmp/careful ]; then
+        [ ! -e /tmp/too-hot ] || exit
+        screen >/tmp/go.log 2>&1
+        # Without a start screen the facts stay there, see status-screen
+        [ ! -x /bin/start ] || [ ! -s /tmp/start.json ] || touch /tmp/at-work
+        exit
+    fi
     i=0
     until go-to-work >/tmp/go.log 2>&1; do
         say "not at work: $(tail -1 /tmp/go.log)"
@@ -91,11 +102,12 @@ while sleep 60; do
     # Nor while it is away from home as a plug
     [ -e /tmp/hands-off ] || [ -e /tmp/too-hot ] || [ -e /tmp/plug-on ] || [ -e /tmp/plug-off ] && quiet=0
     [ $quiet -ge "$patience" ] || continue
-    say "no internet for $patience minutes, starting again"
+    why="no internet for $patience minutes"; [ ! -e /tmp/careful ] || why="careful for $patience minutes"
+    say "$why, starting again"
     patience=$((patience * 2)); [ $patience -le 360 ] || patience=360
     write /data/patience $patience; write /data/starts 0
-    echo "no internet, starting again" >/tmp/watch/leaving
-    i=0; until [ -e /tmp/watch/said-goodbye ] || [ $i -ge 14 ]; do sleep 1; i=$((i + 1)); done
+    echo "no internet, starting again" 2>/dev/null >/tmp/watch/leaving
+    i=0; until [ -e /tmp/watch/said-goodbye ] || [ -e /tmp/careful ] || [ $i -ge 14 ]; do sleep 1; i=$((i + 1)); done
     killall start; sleep 1 # it writes down what has just been pressed
     sync; reboot -f
 done

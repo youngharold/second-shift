@@ -33,7 +33,7 @@ It sends the program, waits until nobody needs the screen, and says after some m
 - **It has to prove itself at each beginning:** run well for five minutes, and the first time home has to look at it, which `tools/over-air.sh` does. After two beginnings without that the built-in one runs. A restart of the phone is a beginning, too.
 - **A bad one goes by itself.** One that hangs is ended after 15 minutes at its beginning, and after ten later, so nobody has to come. It can take up to three quarters of an hour. Restarting the phone two or three times is faster.
 - **It comes back only from home.** One that has never proved itself is not taken again. One that has is put aside, for example after two power cuts within five minutes, or when it has ended four times in a row within six hours each: start `tools/over-air.sh` again.
-- **It does not lead to the fastboot menu.** That comes after three bad starts of the phone in a row, so the third one always has the built-in start screen.
+- **It does not lead to the fastboot menu.** That comes only after four bad starts of the phone in a row, and the third and the fourth one always have the built-in start screen.
 - **A newer image wins.** After `tools/install.sh` an older one from the air is not used any more.
 - **To get rid of it:** `rm -r /data/new; sync` in the phone's shell, then `reboot -f`.
 - Kernel, watcher and everything else in the image still need the cable.
@@ -42,7 +42,7 @@ It sends the program, waits until nobody needs the screen, and says after some m
 
 ## When something goes wrong
 - A crash or a hang starts the system again. The end of its log is kept, for the last eight starts, in `/data/logs`.
-- Three starts in a row that crash within ten minutes: the fourth ends in the fastboot menu, where a computer can take over. If the phone was a [plug](https://github.com/youngharold/bytesos/blob/main/docs/plug.md) and nobody has said yet that it is off that computer, it switches itself off instead.
+- Three starts in a row that crash within ten minutes: the fourth is a careful one. Only the screen, the battery and USB work, on one core, without Wi-Fi and watcher. The screen says so and has a button to start everything again, and after one to six hours the phone tries that by itself, unless it may still hang on a strange computer. When the careful one crashes, too, the next ends in the fastboot menu, where a computer can take over. If the phone was a [plug](https://github.com/youngharold/bytesos/blob/main/docs/plug.md) and nobody has said yet that it is off that computer, it switches itself off instead.
 - It was a plug, was restarted, and its screen does not come: hold power and volume down for the fastboot menu, start an image from memory (`tools/phone-boot.sh SERIAL out/second-shift.img`), and in its shell: `storage; rm /data/plug/strange; sync`.
 - It runs, but cannot reach the internet for an hour: it starts again, then after two, four and six hours. `touch /tmp/hands-off` stops that while you work on it.
 - Battery at 48 °C: work, radio, screen and charging stop until it is down to 42 °C, then the phone starts again. At 55 °C it switches off.

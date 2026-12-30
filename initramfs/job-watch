@@ -7,7 +7,7 @@
 # file look old for a moment.
 export PATH=/bin
 # caretaker makes the second note when the battery is hot
-until [ -e /tmp/at-work ] && [ ! -e /tmp/too-hot ]; do sleep 10; done
+until [ -e /tmp/at-work ] && [ ! -e /tmp/too-hot ] && [ ! -e /tmp/careful ]; do sleep 10; done
 touch /tmp/watch/alive
 # With storage of its own, it still knows after a restart what has happened
 keep=""; grep -q ' /data ' /proc/mounts && keep="-keep /data/notes.json"

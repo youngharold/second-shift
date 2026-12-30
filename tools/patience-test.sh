@@ -1,6 +1,7 @@
 #!/bin/sh
 # patience-test.sh AT_HOME   a minute passes in a moment: does it start again when the work does not succeed?
 # Runs in a throwaway container only: it uses /data and /tmp as they are.
+[ $$ = 1 ] || { echo "only in a container of its own"; exit 1; }
 mkdir -p /t /data /tmp/watch
 for c in $(busybox --list); do ln -sf "$(command -v busybox)" "/t/$c" 2>/dev/null; done
 rm -f /t/reboot /t/storage /t/devmem /t/to-menu /t/go-to-work /t/sleep
@@ -22,7 +23,8 @@ echo "again:               $(run x)"
 echo "online once, then not: $(run xxxxxo)"
 echo "online every minute: $(run "$(yes o | head -1200 | tr -d '\n')")"
 echo "hands off:           $(run x /tmp/hands-off)"
-echo 3 >/data/starts; echo "after 3 bad starts:  $(run x)"
+echo 4 >/data/starts; echo "after 4 bad starts:  $(run x)"
+echo 3 >/data/starts; echo "after 3, careful:    $(run x)$([ -e /tmp/careful ] && grep -c "careful for" /tmp/kmsg | sed 's/^/, it says so: /')"; rm -f /tmp/careful /tmp/at-work
 echo 2 >/data/starts; echo "after 2 bad starts:  $(run "$(yes o | head -1200 | tr -d '\n')")"
 mkdir /data/starts.new; echo 3 >/data/starts; echo "storage takes no writing: $(run x)"; rmdir /data/starts.new
 printf '#!/bin/sh\nexec /bin/sleep 3 >/dev/null 2>&1\n' >/t/go-to-work; echo 0 >/data/starts; rm -f /data/patience; echo "going to work hangs:  $(run x)"

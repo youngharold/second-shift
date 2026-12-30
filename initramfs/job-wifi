@@ -2,5 +2,5 @@
 # Keeps the Wi-Fi connection. Started and kept alive by caretaker.
 export PATH=/bin
 # caretaker makes the second note when the battery is hot
-until [ -e /tmp/at-work ] && [ ! -e /tmp/too-hot ]; do sleep 10; done
+until [ -e /tmp/at-work ] && [ ! -e /tmp/too-hot ] && [ ! -e /tmp/careful ]; do sleep 10; done
 wifi wlan0 /tmp/wifi.key /bin/wifi-hook /tmp/watch/no-data 2>&1 | keep-log /tmp/wifi.log

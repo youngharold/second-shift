@@ -7,7 +7,7 @@
 #   others   at-home and job-start together, with a pretended caretaker, fifty times as fast. Each
 #            ends with a start screen that runs, and never in the fastboot menu
 cd "$(dirname "$0")/.." || exit 1
-all="rules hangs holds takes-down later-hangs power-cuts bad-before plug-early blocked long-guard"
+all="rules hangs holds takes-down later-hangs power-cuts bad-before careful plug-early blocked long-guard"
 if [ "${1:-}" != inside ]; then
     out=$(mktemp -d); trap 'rm -rf "$out"' EXIT; bad=0
     for one in ${*:-$all}; do
@@ -25,7 +25,7 @@ mkdir -p /t /data; box=$(readlink -f /proc/$$/exe)
 for c in $(busybox --list) busybox; do ln -sf "$box" "/t/$c"; done
 rm -f /t/sleep /t/sync /t/killall /t/reboot /t/poweroff /t/devmem
 printf '#!/t/sh\nexit 0\n' | tee /t/screen /t/storage /t/devmem >/t/go-to-work
-echo 'touch /tmp/at-work' >>/t/go-to-work; sed -i 2d /t/go-to-work
+echo 'touch /tmp/at-work /tmp/went' >>/t/go-to-work; sed -i 2d /t/go-to-work
 printf '#!/t/sh\necho "watcher draws" >>/tmp/ran\n' >/t/killall
 for c in to-menu reboot poweroff; do printf '#!/t/sh\necho %s >>/ends; exec /t/busybox sleep 1000\n' $c >/t/$c; done
 # This busybox takes its own programs first, wherever PATH leads. So these get their names in full
@@ -237,7 +237,14 @@ bad-before) # the phone started badly before, and the new one takes the whole ph
     power_on; shows new 200; power_off
     power_on; shows built-in 200; /t/sleep 700; has "a good start of the phone" /data/starts 0; power_off
     power_on; shows new 200; power_off; power_on; shows built-in 200; ran new built-in new built-in; has "it is bad" /data/new/start.bad "$s" ;;
-plug-early) # the same, but it was a plug: then it begins before at-home has counted, on a slow storage
+careful) # three bad starts: the fourth has only the most important things, and the menu comes after that
+    echo 3 >/data/starts; power_on; shows built-in 200; [ -e /tmp/careful ] || wrong "it is not careful"; none /tmp/went
+    power_off; power_on; /t/sleep 60; has "to the menu" /ends to-menu; power_off; : >/ends
+    echo 3 >/data/starts; power_on; shows built-in 200; /t/sleep 700; has "a good start of the phone" /data/starts 0
+    : >/ran; read -r _ p </tmp/on-screen; kill "$p"; /t/sleep 100; shows built-in 100; ran built-in
+    for i in 1 2; do read -r _ p </tmp/on-screen; kill "$p"; /t/sleep 100; done; none /tmp/at-work /tmp/no-start # now status-screen draws
+    power_off; power_on; shows new 200; none /tmp/careful; [ -e /tmp/went ] || wrong "it does not go to work" ;;
+plug-early) # as bad-before, but it was a plug: then it begins before at-home has counted, on a slow storage
     echo 1 >/data/starts; touch /slow
     plugged() { power_on; until [ -e /tmp/storage-seen ]; do /t/busybox sleep 0.01; done; touch /tmp/plug-off; }
     plugged; shows new 300; power_off

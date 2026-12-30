@@ -21,7 +21,7 @@
 # again. The very first time home must also have looked at it.
 # After two beginnings without that, the built-in one runs. A restart of the
 # phone is a beginning, too, and there cannot be a third one: after three bad
-# starts at-home goes to the fastboot menu. One that has never proved itself is
+# starts at-home begins to leave things out. One that has never proved itself is
 # bad then, and is not taken again. One that has may only have lost its power
 # twice, so it is put aside until home gives it again. So is one that proves
 # itself and ends all the same, four times in a row and within six hours each.
@@ -52,6 +52,7 @@ out() { # two beginnings, and it has not proved itself
     fi
 }
 from_home() { # puts the one from home into the memory, if it may run. Nothing runs from the storage itself
+    [ ! -e /tmp/careful ] || return 1
     [ -s $new/start ] && read -r sum built <$new/start.sum && [ ${#sum} = 64 ] || return 1
     [ "$built" -gt "$(start -built)" ] || return 1
     ! grep -Fqx -e "$sum" $new/start.bad && [ "$(first $new/start.aside)" != "$sum" ] || return 1
@@ -63,7 +64,7 @@ from_home() { # puts the one from home into the memory, if it may run. Nothing r
     n=""; of=""; read -r of n <$new/start.tries
     [ "$of" = "$sum" ] || n=0
     case "$n" in [01]) n=$((n + 1)) ;; *) out; return 1 ;; esac
-    # This would be the last start before the menu, whatever was wrong with the others. As a plug
+    # This would be the last one before a careful start, whatever was wrong with the others. As a plug
     # the phone begins here before at-home has counted
     i=0; while [ "$home" = 1 ] && [ ! -e /tmp/at-home ]; do [ $i -lt 30 ] || return 1; sleep 1; i=$((i + 1)); done
     [ ! -e /tmp/at-home ] || [ "$(first /data/starts)" -lt 3 ] ||
@@ -96,6 +97,7 @@ ended() {
     [ $(($(up) - from)) -lt 300 ] && n=$((n + 1)) || n=1
     echo "$n" >/tmp/start-ends
     [ "$n" -ge 3 ] && ! plug || return 0
+    [ ! -e /tmp/careful ] || { rm -f /tmp/at-work; return; } # there is no watcher, but status-screen
     touch /tmp/no-start
     killall watcher
 }
