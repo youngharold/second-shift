@@ -36,7 +36,7 @@ echo "before start $total" >"$slot/which"
 # The memory for crash reports survives a restart, so the same one would come
 # back every time. Forget it as soon as it is on the storage
 sync; for f in /sys/fs/pstore/dmesg-*; do
-    [ -e "$f" ] && fsync "$slot/${f##*/}" && cmp -s "$f" "$slot/${f##*/}" && rm -f "$f"
+    [ -e "$f" ] && sync "$slot/${f##*/}" && cmp -s "$f" "$slot/${f##*/}" && rm -f "$f"
 done
 
 # When nothing can be written, nothing can be counted. Then it works all the

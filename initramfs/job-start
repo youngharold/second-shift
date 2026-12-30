@@ -3,7 +3,31 @@
 #
 # Looking after things must not depend on it: when it ends three times, each
 # within five minutes, the watcher draws its own board again.
+#
+# There can be a newer one than the one in this image: home has given it to the
+# start screen over the Wi-Fi, and it lies in /data/new. It is used only when
+# everything about it is in order, and whatever is not, the built-in one runs:
+#   start        the program
+#   start.sum    its sum, and when it was built, in seconds since 1970
+#   start.tries  its sum, and how often in a row it has begun without proving itself
+#   start.good   its sum, when it has proved itself at some time
+#   start.bad    the sums of the last twenty that never did
+#   start.aside  its sum, when it did, and does not any more
+# The sum is in each of them, so what is said about one never counts for the next.
+#
+# It has to prove itself at each beginning, because one that was good can still
+# hang the next time. It does that itself, as nobody sees from here that it
+# hangs: after five minutes there is /tmp/start-lives, and start.tries is 0
+# again. The very first time home must also have looked at it.
+# After two beginnings without that, the built-in one runs. A restart of the
+# phone is a beginning, too, and there cannot be a third one: after three bad
+# starts at-home goes to the fastboot menu. One that has never proved itself is
+# bad then, and is not taken again. One that has may only have lost its power
+# twice, so it is put aside until home gives it again. So is one that proves
+# itself and ends all the same, four times in a row and within six hours each.
+# Nobody has to come for that: one that hangs is ended after 15 minutes.
 export PATH=/bin
+new=/data/new; air=/tmp/air
 # If the last one was killed, the sensor hub still measures for nobody
 [ ! -x /bin/tilt ] || tilt -o 2>/dev/null
 # After a restart as a plug this screen is the only way back, also without Wi-Fi
@@ -14,16 +38,90 @@ if plug; then
     [ -s /tmp/start.json ] || echo '{}' >/tmp/start.json
 fi
 [ -x /bin/start ] && [ -s /tmp/start.json ] && { [ ! -e /tmp/no-start ] || plug; } || exec sleep 86400
+
+tell() { echo "$*" | keep-log /tmp/start.log; }
+first() { r=""; read -r r _ 2>/dev/null <"$1"; echo "$r"; } # word of a file
+write() { echo "$2" >"$1.new" && sync "$1.new" && mv -T "$1.new" "$1" && sync && return 0; rm -f "$1.new"; return 1; }
+out() { # two beginnings, and it has not proved itself
+    if [ "$(first $new/start.good)" = "$sum" ]; then
+        tell "the start screen from home does not run well any more. I put it aside until home gives it again, and use the built-in one"
+        write $new/start.aside "$sum"
+    else
+        tell "the start screen from home is no good: it has begun twice and never ran well for five minutes. I go back to the built-in one"
+        write $new/start.bad "$(tail -n 19 $new/start.bad; echo "$sum")"
+    fi
+}
+from_home() { # puts the one from home into the memory, if it may run. Nothing runs from the storage itself
+    [ -s $new/start ] && read -r sum built <$new/start.sum && [ ${#sum} = 64 ] || return 1
+    [ "$built" -gt "$(start -built)" ] || return 1
+    ! grep -Fqx -e "$sum" $new/start.bad && [ "$(first $new/start.aside)" != "$sum" ] || return 1
+    n=""; of=""; read -r of n </tmp/home-ends
+    if [ "$of" = "$sum" ] && [ "$n" -ge 4 ]; then # it proves itself each time, and does not stay
+        tell "the start screen from home has ended four times. I put it aside until home gives it again, and use the built-in one"
+        write $new/start.aside "$sum"; rm -f /tmp/home-ends; return 1
+    fi
+    n=""; of=""; read -r of n <$new/start.tries
+    [ "$of" = "$sum" ] || n=0
+    case "$n" in [01]) n=$((n + 1)) ;; *) out; return 1 ;; esac
+    # This would be the last start before the menu, whatever was wrong with the others. As a plug
+    # the phone begins here before at-home has counted
+    i=0; while [ "$home" = 1 ] && [ ! -e /tmp/at-home ]; do [ $i -lt 30 ] || return 1; sleep 1; i=$((i + 1)); done
+    [ ! -e /tmp/at-home ] || [ "$(first /data/starts)" -lt 3 ] ||
+        { tell "the phone has started badly before, so this time I use the built-in start screen"; return 1; }
+    mkdir -p $air && cp $new/start $air/start.new && [ "$(sha256sum <$air/start.new | cut -c1-64)" = "$sum" ] ||
+        { tell "the start screen from home is damaged or does not fit into the memory, so I use the built-in one"; return 1; }
+    # Where this cannot be written, nobody could go back from a bad one either
+    write $new/start.tries "$sum $n" || { tell "I cannot write to my storage, so I use the built-in start screen"; return 1; }
+    chmod 755 $air/start.new && mv $air/start.new $air/start && echo "$sum" >$air/sum
+}
+guard() { # caretaker gives each job a group of its own, and ends all of it when the job ends. This too
+    sleep "${GUARD:-900}"
+    [ "$(first /tmp/start-lives)" != "$sum" ] || return 0
+    tell "the start screen from home hangs, so I end it"
+    kill -9 0
+}
+up() { cut -d. -f1 /proc/uptime; }
+ended() {
+    # It says so when it ends on purpose, for one that home has given
+    [ ! -e /tmp/start-over ] || { rm -f /tmp/start-over /tmp/start-ends; return; }
+    if [ -n "$sum" ]; then # these are counted when they begin, and here for one that is good for some minutes only
+        rm -f /tmp/start-ends
+        [ $(($(up) - from)) -lt 21600 ] || { rm -f /tmp/home-ends; return; } # six hours are good enough
+        n=""; of=""; read -r of n 2>/dev/null </tmp/home-ends
+        [ "$of" = "$sum" ] || n=0
+        echo "$sum $((n + 1))" >/tmp/home-ends
+        return
+    fi
+    n=$(first /tmp/start-ends)
+    [ $(($(up) - from)) -lt 300 ] && n=$((n + 1)) || n=1
+    echo "$n" >/tmp/start-ends
+    [ "$n" -ge 3 ] && ! plug || return 0
+    touch /tmp/no-start
+    killall watcher
+}
+
 # The driver takes the screen over from the bootloader
 i=0
 until [ -d /sys/module/panel_samsung_s6e3ha3_angler ] && [ -e /sys/class/graphics/fb0 ] || [ $i -ge 60 ]; do sleep 1; i=$((i + 1)); done
 sleep 1
-up() { cut -d. -f1 /proc/uptime; }
+rm -rf $air /tmp/start-lives /tmp/start-over /tmp/start-from
+# A storage that does not answer must not keep the screen dark. What waits for
+# it cannot be ended, and nobody can wait for its end, so it stays behind
+(from_home 2>/dev/null; echo $? >/tmp/start-from) >/dev/null 2>&1 & p=$!
+i=0; until [ -s /tmp/start-from ] || [ $i -ge 300 ]; do sleep 0.2; i=$((i + 1)); done
+sum=""
+case "$(first /tmp/start-from)" in
+0) sum=$(first $air/sum) ;;
+"") kill -9 $p; tell "my storage does not answer, so I use the built-in start screen" ;;
+esac
+if [ -n "$sum" ]; then run=$air/start; else rm -rf $air; run=start; fi
+[ -z "$sum" ] || guard >/dev/null 2>&1 &
 from=$(up)
-{ start -config /tmp/start.json 2>&1; echo "the start screen ended"; } | keep-log /tmp/start.log
-n=$(cat /tmp/start-ends 2>/dev/null || echo 0)
-[ $(($(up) - from)) -lt 300 ] && n=$((n + 1)) || n=1
-echo $n >/tmp/start-ends
-[ $n -ge 3 ] && ! plug || exit 1
-touch /tmp/no-start
-killall watcher
+{
+    FROM_HOME=$sum $run -config /tmp/start.json
+    echo "the start screen ended"
+    ended
+    # A program that it has started can still hold this line open
+    (sleep 5; kill -9 0) >/dev/null 2>&1 &
+} 2>&1 | keep-log /tmp/start.log
+exit 1

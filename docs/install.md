@@ -20,6 +20,26 @@ The start code stays as it is, so the fastboot menu is always there: hold power 
 
 A newer version later: `tools/install.sh SERIAL IMAGE`. The phone may be at work meanwhile. Settings and notes stay.
 
+## Without a cable
+A newer start screen can also come over the Wi-Fi. It is off until the phone allows it: `start.json` needs `door`, the name of your home's key, and `"updates": true` ([how](https://github.com/youngharold/bytesos/blob/main/start/README.md#new-versions-without-a-cable)). Give it to the phone with `tools/settings.sh`. **Whoever has the key of your home can then run any program on the phone, with all rights.** The image has to be newer than this feature: install that once with the cable.
+
+```sh
+tools/over-air.sh ../bytesos/out/start ADDRESS KEY    # KEY, from /data/settings/door.name on the phone, only the first time
+```
+
+It sends the program, waits until nobody needs the screen, and says after some minutes whether the new one stays.
+
+- **The image is not touched.** The new one lies in `/data/new` and runs from memory. The one in the image stays, and it runs whenever something is wrong with the new one: its sum, its age, the storage.
+- **It has to prove itself at each beginning:** run well for five minutes, and the first time home has to look at it, which `tools/over-air.sh` does. After two beginnings without that the built-in one runs. A restart of the phone is a beginning, too.
+- **A bad one goes by itself.** One that hangs is ended after 15 minutes at its beginning, and after ten later, so nobody has to come. It can take up to three quarters of an hour. Restarting the phone two or three times is faster.
+- **It comes back only from home.** One that has never proved itself is not taken again. One that has is put aside, for example after two power cuts within five minutes, or when it has ended four times in a row within six hours each: start `tools/over-air.sh` again.
+- **It does not lead to the fastboot menu.** That comes after three bad starts of the phone in a row, so the third one always has the built-in start screen.
+- **A newer image wins.** After `tools/install.sh` an older one from the air is not used any more.
+- **To get rid of it:** `rm -r /data/new; sync` in the phone's shell, then `reboot -f`.
+- Kernel, watcher and everything else in the image still need the cable.
+
+`tools/over-air-test.sh` tries all that with the real script. On a phone it has not run yet.
+
 ## When something goes wrong
 - A crash or a hang starts the system again. The end of its log is kept, for the last eight starts, in `/data/logs`.
 - Three starts in a row that crash within ten minutes: the fourth ends in the fastboot menu, where a computer can take over. If the phone was a [plug](https://github.com/youngharold/bytesos/blob/main/docs/plug.md) and nobody has said yet that it is off that computer, it switches itself off instead.
