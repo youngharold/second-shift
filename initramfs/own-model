@@ -14,4 +14,4 @@ if [ ! -x $p ]; then
     [ "$(sha256sum $p.new | cut -c1-64)" = "$(awk '$2 == "llama-server" {print $1}' $from/sums)" ] || { rm -f $p.new; echo "the program is damaged"; exit 1; }
     chmod 755 $p.new && mv $p.new $p
 fi
-exec $p --prio -1 -m "$from/$(awk '$2 ~ /[.]gguf$/ {print $2; exit}' $from/sums)" --host 127.0.0.1 --port 8091 -t 4 -c 2048 -np 1 --cache-ram 0 >/tmp/own-model.log 2>&1
+exec $p --prio -1 -m "$from/$(awk '$2 ~ /[.]gguf$/ {print $2; exit}' $from/sums)" --host 127.0.0.1 --port 8091 -t 4 -c 2048 -np 1 -b 64 --cache-ram 0 >/tmp/own-model.log 2>&1
