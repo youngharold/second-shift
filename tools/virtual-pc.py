@@ -6,7 +6,8 @@
 # "alone": the phone is only a drive until BytesOS runs, for a BIOS that takes nothing else
 # "usb3": its socket is the newer kind (xHCI), as in most computers since about 2012
 # "slow": the cable runs at the speed of USB 1.1, 12 Mbit/s. Many old BIOSes do that on every socket
-# "usb1": the oldest socket as well (UHCI). Here that is much slower than a real one, a quarter of an hour
+# "usb1": the oldest socket as well (UHCI). Here that is much slower than a real one, a
+#   quarter of an hour, so it ends when the phone and the computer have met
 # "small": it has 512 MB of memory
 import fcntl, glob, os, random, re, socket, struct, subprocess, sys, threading, time
 kind = sys.argv[1]; d = "/pc/work"; os.makedirs(d, exist_ok=True); began = time.time(); fails = 0
@@ -80,7 +81,7 @@ def follow():
 def tap(*what): eye.stdin.write(" ".join(what) + "\n"); eye.stdin.flush()       # as fast as somebody can
 page = lambda: (read("/tmp/seen").splitlines() or [""])[-1]
 
-phone("plug", "on", "900"); wait(lambda: os.path.exists("/tmp/plug-on"), 40)
+phone("plug", "on", "3600"); wait(lambda: os.path.exists("/tmp/plug-on"), 40)
 q = subprocess.Popen(a, stdout=open(f"{d}/qemu", "w"), stderr=subprocess.STDOUT); wait(lambda: os.path.exists(f"{d}/monitor"), 20)
 cable = Cable(); cable.look(); threading.Thread(target=cable.watch, daemon=True).start()
 
@@ -131,6 +132,7 @@ def look(want, most, last=None):
         if g[1] == want and last in (None, g[-1]) or time.time() > end: return g
         time.sleep(1)
 g = until("DISK"); ok(g[1].startswith("sda"), "the phone knows its disks over the cable:", *g[1:]); shot("met")
+if "usb1" in sys.argv: p.kill(); q.kill(); say("PASS" if not fails else "NOT PASSED"); sys.exit(fails > 0)
 g = do("copy sda", "COPIED"); ok(g[-2:] == ["plug", "off"], "the phone has put BytesOS there:", *g[1:]); shot("copied")
 g = look("here", 40); ok(g[1] == "here", "it answers in the house:", *g[1:])
 at = time.time(); phone("plug", "off"); say("     the phone is taken off"); g = look("here", 200, "proof")
