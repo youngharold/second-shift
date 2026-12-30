@@ -162,10 +162,11 @@ if late or "pulled" in sys.argv:
     say("     its screen:", " / ".join(x.strip() for x in screen().splitlines() if x.strip())[-300:])
     if not late:
         size = os.path.getsize(f"{d}/serial"); say("somebody starts it anew"); mark = len(read("/tmp/seen"))
-        tap("Once_more"); ok(wait(seen("I press its key"), 5) or kind == "old", "the phone presses its key again")
+        tap("Once_more"); r = wait(seen("I press its key"), 5) or kind == "old"; ok(r, "the phone presses its key again"); r or say("     it said:", read("/tmp/seen")[mark:][-900:], *heard(), read("/tmp/plug.log")[-200:])
         if kind == "old": by_hand()
         else: tell("system_reset"); by_phone(size)
 r = late or wait(seen("BytesOS runs there and wakes"), 1100 if "usb1" in sys.argv else 240 if "slow" in sys.argv else 150); ok(r, "the phone says:", r); ok(not os.path.exists("/tmp/keys.pid"), "and presses nothing any more"); shot("runs"); r or say(read("/tmp/seen")[-2500:])
+n = int(read("/tmp/port-count") or 0); ok(n >= 3, "the phone heard each time that the BIOS and BytesOS took it anew:", n)
 if alone: ok(wait(lambda: not os.path.exists("/tmp/plug-alone"), 60), "the phone is everything again, by itself")
 c = read("/tmp/plug-on"); say("     plug:", *read("/tmp/plug.log").splitlines())
 eye.kill(); eye.wait()

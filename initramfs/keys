@@ -82,13 +82,13 @@ code() { # USB numbers of the keys, in the way printf wants them
 
 # A computer that is off or does not listen takes nothing, so do not wait for it
 send() { [ -c $dev ] && timeout ${2:-1} sh -c "printf '\\000\\000$1\\000\\000\\000\\000\\000' >$dev" 2>/dev/null; }
-held=""; most_tries=10; show=""; since=""; from=""; quiet=0
+held=""; most_tries=10; show=""; since=""; from=""; quiet=0; sent=0
 up() { cut -d. -f1 /proc/uptime; }
 # A computer that is switched off can still give power. Its port sleeps then
 awake() { grep -q configured /sys/class/udc/*/state && [ "$(cat /sys/class/udc/*/device/gadget*/suspended 2>/dev/null)" != 1 ]; }
 tell() {
     [ -n "$show" ] && current || return 0
-    if awake; then since=${since:-$(up)}; else since=$(up); n=0; heard=0; from=""; quiet=0; fi
+    if awake; then since=${since:-$(up)}; else since=$(up); n=0; heard=0; sent=0; from=""; quiet=0; fi
     echo "$show $n $heard $(($(up) - since)) $quiet" >/tmp/keys-heard
 }
 # A report waits in the phone until the computer fetches it. So the first one
@@ -102,7 +102,7 @@ press() {
 }
 # When a computer takes the phone anew, what waits is thrown away, and that looks as if it was taken.
 # Whoever really reads takes the next ones as well, and at once
-reads() { for r in 1 2 3; do send '\000' 0.3 || return 1; done; }
+reads() { for r in 1 2 3 4; do send '\000' 0.6 || return 1; done; }
 # No key may stay down. A plug keeps it in mind and tries again later
 let_go() {
     tries=0
@@ -160,8 +160,9 @@ start)
         # Nobody there yet: only look, or the release would wait ten times
         if awake; then
             [ -n "$from" ] || { from=$now; times=$((times + 1)); [ $times -le 5 ] || break; } # one that comes and goes for ever is no start
-            if [ $((now - from)) -lt ${3:-20} ] && [ $heard -lt $most ]; then
-                n=$((n + 1)); press "$k" && reads && { all=$((all + 1)); heard=$((heard + 1)); since=""; }
+            if [ $((now - from)) -lt ${3:-20} ] && [ $heard -lt $most ] && [ $sent -lt $((most + 2)) ]; then
+                # Two of them may have been thrown away. A computer that is very slow has had enough all the same
+                n=$((n + 1)); press "$k" && sent=$((sent + 1)) && reads && { all=$((all + 1)); heard=$((heard + 1)); since=""; }
             else quiet=1
             fi
         fi

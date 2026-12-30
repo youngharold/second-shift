@@ -9,7 +9,7 @@ mknod /dev/hidg0 c 1 3; echo 1:0 >$u/functions/hid.0/dev; echo usb >$u/UDC; echo
 echo configured >$port/state; echo 0 >$port/device/gadget.0/suspended
 cat >/t/send <<'E'
 send() {
-    m=10; [ -z "${2:-}" ] || m=3
+    m=10; [ -z "${2:-}" ] || m=${2#0.}
     j=0; while [ -e /t/port ] && [ $j -lt $m ]; do usleep 100000; j=$((j + 1)); done
     [ ! -e /t/port ] || return 1
     echo "$1" >/t/port.new; mv /t/port.new /t/port
@@ -17,11 +17,11 @@ send() {
 E
 sed -e 's#/sys/#/t/sys/#g; s#^send() .*#. /t/send#' /s/initramfs/keys >/t/keys; grep -q '^\. /t/send' keys || { echo "WRONG: send is not where it was"; exit 1; }
 chmod +x keys
-(while :; do if [ -e /t/listens ] && [ -e /t/port ]; then cat port >>got; rm -f port; fi; usleep 20000; done) & computer=$!
+(while :; do if [ -e /t/listens ] && [ -e /t/port ]; then cat port >>got; rm -f port; [ ! -e /t/slow ] || usleep 400000; [ ! -e /t/slower ] || usleep 800000; fi; usleep 20000; done) & computer=$!
 trap 'kill $computer' EXIT
 bad=0; ok() { if eval "$2"; then echo "right: $1"; else echo "WRONG: $1 (heard: $(cat /tmp/keys-heard 2>&1), got: $(tail -4 got | tr '\n' ' '))"; bad=1; fi; }
 heard() { cut -d' ' -f$1 /tmp/keys-heard 2>/dev/null; }
-fresh() { /t/keys stop >/dev/null; rm -f listens port got /tmp/keys-heard; : >got; }
+fresh() { /t/keys stop >/dev/null; rm -f slow slower listens port got /tmp/keys-heard; : >got; }
 last() { usleep 300000; tail -1 got; }
 
 fresh; /t/keys start F12 9 >/dev/null; sleep 2
@@ -54,6 +54,11 @@ ok "when it takes the phone anew, the keys before that do not count" '[ "$(heard
 
 fresh; /t/keys start Esc 30 >/dev/null; i=0; while [ $i -lt 12 ]; do usleep 700000; rm -f port; i=$((i + 1)); done
 ok "what a new start throws away was not heard" '[ "$(heard 3)" = 0 ] && [ "$(heard 4)" -ge 3 ] && [ -e /tmp/keys.pid ]'
+
+fresh; : >slow; : >listens; /t/keys start Esc 30 >/dev/null; sleep 14
+ok "one that looks only twice a second is heard, and gets Esc four times" '[ "$(heard 3)" = 4 ] && [ "$(grep -vc "^.000$" got)" = 4 ]'
+fresh; : >slower; : >listens; /t/keys start Esc 30 >/dev/null; sleep 20
+ok "one that is slower still does not get Esc for ever" '[ "$(grep -vc "^.000$" got)" -le 6 ]'
 
 fresh; : >listens; echo addressed >$port/state; /t/keys start F12 3 >/dev/null; sleep 6
 ok "somebody walks to the computer, and nothing is over by then" '[ -e /tmp/keys.pid ] && [ ! -s got ]'
