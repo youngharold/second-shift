@@ -2,16 +2,17 @@
 # A whole computer on the cable of the virtual phone, see virtual.sh. It is a simulated one with a real
 # BIOS, and its USB device is the one that the phone's kernel makes: drive, keyboard and network card
 # in one. An old system on its disk starts when nobody presses a key.
-#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small]
+#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small] [again]
 # "alone": the phone is only a drive until BytesOS runs, for a BIOS that takes nothing else
 # "usb3": its socket is the newer kind (xHCI), as in most computers since about 2012
 # "slow": the cable runs at the speed of USB 1.1, 12 Mbit/s. Many old BIOSes do that on every socket
 # "usb1": the oldest socket as well (UHCI). Here that is much slower than a real one, a
 #   quarter of an hour, so it ends when the phone and the computer have met
 # "small": it has 512 MB of memory
+# "again": at the end the phone is plugged in once more, now that the disk has BytesOS as well
 import fcntl, glob, os, random, re, socket, struct, subprocess, sys, threading, time
 kind = sys.argv[1]; d = "/pc/work"; os.makedirs(d, exist_ok=True); began = time.time(); fails = 0
-def say(*a): print(f"{time.time() - began:6.1f}", *a, flush=True)
+def say(*a, sep=" "): print(f"{time.time() - began:6.1f}", *a, sep=sep, flush=True)
 def ok(good, *a):
     global fails; fails += not good; say("ok  " if good else "FAIL", *a); return good
 read = lambda f: open(f).read().strip() if os.path.exists(f) else ""
@@ -89,6 +90,17 @@ heard = lambda: (read("/tmp/keys-heard").split() + ["", "0", "0", "0"])[:4]    #
 def letters(since):                                # what a newer BIOS writes, from its serial port
     b = open(f"{d}/serial", "rb").read()[since:].decode(errors="replace"); return [x.strip() for x in re.split(r"\x1b\[[0-9;?]*[A-Za-z]|[\r\n]", b) if x.strip(" -|/\\+>v^")]
 
+def by_hand():
+    tell("system_reset"); wait(lambda: "Press ESC" in screen(), 20, 0.1); tell("sendkey esc"); wait(lambda: "Select boot device" in screen(), 10); shot("menu")
+    m = re.search(r"(\d)\. (USB.*BytesOS.*)", screen()); ok(m, "the phone stands in its menu:", m and m[2]); m and tell("sendkey " + m[1])
+def by_phone(since=0):                             # this one hears the phone, and nobody touches the computer
+    h = wait(seen("It takes my keys"), 25); ok(h, "it takes the keys of the phone, and the page has its own:", *heard())
+    ok(wait(lambda: any("Boot Manager" in x for x in letters(since)), 20), "and it opens its settings"); time.sleep(3); shot("key"); size = os.path.getsize(f"{d}/serial")
+    tap("Down", "Down", "Enter"); wait(lambda: any("BytesOS plug" in x for x in letters(size)), 15); time.sleep(1); shot("menu")
+    m = [x for x in letters(size) if re.match(r"(UEFI|EFI) |BytesOS$", x)]; m = list(dict.fromkeys(m)); say("     its menu:", *m, sep=" | ")
+    n = next((i for i, x in enumerate(m) if "BytesOS plug" in x), None); ok(n is not None, "the phone stands in its menu")
+    tap(*["Down"] * (n or 0), "Enter")
+
 # First the phone presses the key, as after a tap on the maker of the computer
 alone = "alone" in sys.argv
 if alone:
@@ -103,22 +115,14 @@ elif alone: say("     nothing else can start there")
 elif kind == "old":
     r = wait(lambda: next((x for x in ("Select boot device", "AN OLD SYSTEM") if x in screen()), None), 30); shot("key"); say("     its screen says:", r)
     h = wait(seen("does not hear my keyboard"), 8); ok(h and r == "AN OLD SYSTEM", "it takes only our drive and no key, and the phone says so after", (h or "?").split()[0], "s:", *heard())
-    if r != "Select boot device":                  # somebody does it at the keyboard of the computer
-        tell("system_reset"); wait(lambda: "Press ESC" in screen(), 20, 0.1); tell("sendkey esc"); wait(lambda: "Select boot device" in screen(), 10); shot("menu")
-    m = re.search(r"(\d)\. (USB.*BytesOS.*)", screen()); ok(m, "the phone stands in its menu:", m and m[2])
-    if m: tell("sendkey " + m[1])
-else:                                              # this one hears the phone, and nobody touches the computer
-    h = wait(seen("It takes my keys"), 25); ok(h, "it takes the keys of the phone, and the page has its own:", *heard())
-    ok(wait(lambda: any("Boot Manager" in x for x in letters(0)), 20), "and it opens its settings"); time.sleep(3); shot("key"); size = os.path.getsize(f"{d}/serial")
-    tap("Down", "Down", "Enter"); wait(lambda: any("BytesOS" in x for x in letters(size)), 15); time.sleep(1); shot("menu")
-    m = [x for x in letters(size) if re.match(r"(UEFI|EFI) ", x)]; m = list(dict.fromkeys(m)); say("     its menu:", *m)
-    n = next((i for i, x in enumerate(m) if "BytesOS" in x), None); ok(n is not None, "the phone stands in its menu")
-    tap(*["Down"] * (n or 0), "Enter")
+    by_hand()                                      # so somebody does it at the keyboard of the computer
+else: by_phone()
 r = wait(seen("BytesOS runs there and wakes"), 1100 if "usb1" in sys.argv else 240 if "slow" in sys.argv else 150); ok(r, "the phone says:", r); ok(not os.path.exists("/tmp/keys.pid"), "and presses nothing any more"); shot("runs"); r or say(read("/tmp/seen")[-2500:])
 if alone: ok(wait(lambda: not os.path.exists("/tmp/plug-alone"), 60), "the phone is everything again, by itself")
 c = read("/tmp/plug-on"); say("     plug:", *read("/tmp/plug.log").splitlines())
 eye.kill(); eye.wait()
-p = subprocess.Popen(["start.test", "-test.run", "^TestRealCopy$", "-test.v", "-test.timeout", "20m"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "CARD": c, "DRIVE": "/data/plug/plug.img", "OBEYS": ""})
+def talk(): return subprocess.Popen(["start.test", "-test.run", "^TestRealCopy$", "-test.v", "-test.timeout", "20m"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "CARD": read("/tmp/plug-on"), "DRIVE": "/data/plug/plug.img", "OBEYS": ""})
+p = talk()
 def until(word):
     while l := p.stdout.readline():
         if l.startswith(word): return l.split()
@@ -137,4 +141,12 @@ g = do("copy sda", "COPIED"); ok(g[-2:] == ["plug", "off"], "the phone has put B
 g = look("here", 40); ok(g[1] == "here", "it answers in the house:", *g[1:])
 at = time.time(); phone("plug", "off"); say("     the phone is taken off"); g = look("here", 200, "proof")
 ok(g[1] == "here" and g[-1] == "proof", f"it has started from its own disk, {time.time() - at:.0f} s later:", *g[1:]); shot("alone")
+if "again" in sys.argv:                            # both drives have the same number now, and the phone's has to win
+    p.kill(); p.wait(); phone("plug", "on", "3600"); wait(lambda: os.path.exists("/tmp/plug-on") and cable.n, 40); time.sleep(4); shot("plugged"); say("     the phone is plugged in again")
+    p = talk(); threading.Timer(25, p.kill).start(); say("     while it runs from its own disk, it says to the phone:", next((l.strip() for l in p.stdout if l.startswith("DISK")), "nothing")); p.kill(); p.wait()
+    follow(); wait(seen("Tap its maker"), 20); say("     its page:", page()); tap("ASUS"); wait(seen("I am pressing its key"), 10); size = os.path.getsize(f"{d}/serial") if kind != "old" else 0
+    if kind == "old": by_hand()
+    else: tell("system_reset"); by_phone(size)
+    r = wait(seen("BytesOS runs there and"), 150); ok(r, "the phone says:", r); r or say(read("/tmp/seen")[-2500:]); shot("again")
+    eye.kill(); eye.wait(); p = talk(); g = until("DISK"); ok(g[1].startswith("sda") and "BytesOS" in g, "it has started from the phone, which knows what is on the disk:", *g[1:]); shot("met2")
 say("     plug:", *read("/tmp/plug.log").splitlines()); e = read(f"{d}/qemu"); e and say("     simulator:", e[-600:]); p.kill(); q.kill(); say("PASS" if not fails else "NOT PASSED"); sys.exit(fails > 0)
