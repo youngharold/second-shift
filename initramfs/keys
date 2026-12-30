@@ -14,7 +14,7 @@
 # computer lets go of the cable. What they did is in /tmp/keys.log. While start
 # presses, /tmp/keys-heard says "KEY PRESSED HEARD WAITS": how often since the
 # computer has taken the phone, how often it took the key, and for how many
-# seconds it has taken nothing.
+# seconds it has taken nothing. The start screen reads it while the phone is a plug.
 export PATH=/bin
 c=/sys/kernel/config/usb_gadget; g=$c/ss
 # As a plug the phone already has a keyboard, see plug
@@ -107,6 +107,8 @@ let_go() {
 }
 trap 'let_go; exit 1' INT TERM
 stop() { # only one of them presses at a time
+    u=$(cat /tmp/keys.up 2>/dev/null); rm -f /tmp/keys.up
+    [ -z "$u" ] || ! grep -q keys /proc/$u/cmdline 2>/dev/null || kill $u
     p=$(cat /tmp/keys.pid 2>/dev/null)
     # That alone already ends it. Whoever comes last presses
     if [ "$1" = me ]; then echo $$ >/tmp/keys.pid; else rm -f /tmp/keys.pid; fi
@@ -133,8 +135,11 @@ press)
     for k; do press "$(code "$k")" || { say "$k: the computer does not listen"; exit 1; }; say "$k"; usleep 120000; done ;;
 stop)
     stop
-    # It may have been stopped half way, and nobody else lets go. plug takes USB away anyway
-    [ $g = $c/ss ] || [ -e /tmp/plug.lock ] || [ ! -c $dev ] || { held=1; most_tries=3; let_go; } ;;
+    # It may have been stopped half way, and nobody else lets go. The computer may ask again much later.
+    # When plug ends, USB goes away and the key with it
+    [ ! -e /tmp/plug.lock ] && [ -c $dev ] || exit 0
+    up_for() { i=0; while [ $i -lt $1 ]; do ! send '\000' || return 0; i=$((i + 1)); done; return 1; }
+    up_for 2 || { up_for 60 </dev/null >/dev/null 2>&1 & echo $! >/tmp/keys.up; } ;;
 start)
     ready
     k=$(code "$2") || { say "no such key: $2"; exit 2; }
@@ -143,7 +148,7 @@ start)
     most=999; [ "$2" = Esc ] && most=4
     held=1 # whoever pressed before may have been stopped half way
     n=0; heard=0; all=0; show=$2; tell; end=$(($(up) + ${3:-20}))
-    while [ "$(up)" -lt $end ] && [ $all -lt $most ] && [ -n "$(cat $g/UDC)" ] && current; do
+    while [ "$(up)" -lt $end ] && [ $heard -lt $most ] && [ $all -lt $((most + 3)) ] && [ -n "$(cat $g/UDC)" ] && current; do
         # Nobody there yet: only look, or the release would wait ten times
         if awake; then n=$((n + 1)); press "$k" && { all=$((all + 1)); heard=$((heard + 1)); since=""; }; fi
         tell
@@ -153,5 +158,5 @@ start)
     ! current || rm -f /tmp/keys.pid
     say "$2 was heard $all times"; [ $all -gt 0 ] ;;
 function) f=$2; make ;;
-*) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 2 ;;
+*) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

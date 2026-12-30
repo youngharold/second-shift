@@ -39,9 +39,13 @@ ok "whoever taps takes over, and nothing goes on beside it" '[ ! -e /tmp/keys.pi
 ok "every key is let go before the next one" '[ "$(tail -4 got | sed -n 2p)" = "\\000" ] && [ "$(last)" = "\\000" ]'
 
 fresh; : >listens; /t/keys start F12 20 >/dev/null; sleep 2; rm listens; sleep 2 # it stops asking, with a key on its way
-/t/keys stop >/dev/null & s=$!; sleep 4; : >listens; wait $s
-ok "stopped half way, no key stays down" '[ "$(last)" = "\\000" ]'
+/t/keys stop >/dev/null; sleep 9; : >listens; sleep 2
+ok "stopped half way, no key stays down, however late it asks again" '[ "$(last)" = "\\000" ]'
+n=$(wc -l <got); sleep 2; ok "and then it is quiet" '[ "$(wc -l <got)" = "$n" ]'
 
 fresh; : >listens; /t/keys start Esc 30 >/dev/null; sleep 8
 ok "Esc comes four times, a fifth would close the menu" '[ "$(grep -vc "^.000$" got)" = 4 ] && [ ! -e /tmp/keys.pid ]'
+
+fresh; : >listens; /t/keys start Esc 30 >/dev/null; sleep 1; echo addressed >$port/state; sleep 1; echo configured >$port/state; sleep 7
+ok "when it takes the phone anew, the keys before that do not count" '[ "$(heard 3)" -ge 2 ] && [ "$(grep -vc "^.000$" got)" -le 7 ]'
 [ $bad = 0 ] && echo "all rules work"; exit $bad

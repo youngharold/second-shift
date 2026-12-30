@@ -78,7 +78,7 @@ tools/virtual.sh START.TEST PLUG.IMG                  # about six minutes
 tools/virtual.sh START.TEST PLUG.IMG whole@secure     # about two and a half
 ```
 
-With `whole@old`, `whole@new` or `whole@secure` a whole simulated computer is on that cable. Its USB device is the one that the phone's kernel makes, with drive, keyboard and network card in one. The test taps on the phone's own start screen. With `new` and `secure` the phone's keys open the menu and choose BytesOS, with `old` the computer's own keyboard has to do it, because that BIOS does not hear the phone. Then the computer starts BytesOS from the phone, the phone puts it on the disk and is taken off, and the computer starts again without it. With `whole@old@alone` the phone is only a drive until BytesOS runs.
+With `whole@old`, `whole@new` or `whole@secure` a whole simulated computer is on that cable. Its USB device is the one that the phone's kernel makes, with drive, keyboard and network card in one. A test program operates the page of the start screen, by its buttons and without a finger. With `new` and `secure` the phone's keys open the settings of the computer and choose BytesOS there, with `old` the computer's own keyboard has to do it, because that BIOS does not hear the phone. Then the computer starts BytesOS from the phone, the phone puts it on the disk and is taken off, and the computer starts again without it. With `whole@old@alone` the phone is only a drive until BytesOS runs.
 
 > [!WARNING]
 > Starting it needs an unlocked bootloader, and unlocking **erases the phone**. This is experimental work on old hardware with an old battery. Use a phone you can afford to lose, and look at its battery first.
