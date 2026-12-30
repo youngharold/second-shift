@@ -6,7 +6,9 @@ mount -t proc p /proc; mount -t sysfs s /sys; mount -t devtmpfs d /dev; mount -t
 mount -t configfs c /sys/kernel/config
 echo "=== $(uname -r), $(nproc) cores, pages of $(getconf PAGESIZE 2>/dev/null || echo 4096)"
 mount -t ext4 /dev/vda /data || { echo "NOT PASSED: no storage"; poweroff -f; }
-mkdir -p /sys/kernel/config/usb_gadget/ss
+g=/sys/kernel/config/usb_gadget/ss # its own USB, as setup makes it. The plug gives it back at the end
+mkdir -p $g/strings/0x409 $g/configs/c.1/strings/0x409 $g/functions/acm.0
+echo 0x1d6b >$g/idVendor; echo 0x0100 >$g/idProduct; ln -s $g/functions/acm.0 $g/configs/c.1/
 whole=$(sed -n 's/.*whole@\([^ ]*\).*/\1/p' /proc/cmdline)
 if [ -n "$whole" ]; then # a whole computer on the cable, see virtual-pc.py
     mkdir -p /pc; mount -t ext4 /dev/vdb /pc; ln -s /pc/usr /usr; ln -s /pc/usr/lib /lib; ip link set lo up

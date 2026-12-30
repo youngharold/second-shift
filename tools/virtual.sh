@@ -41,6 +41,6 @@ SH
     case $1 in *usb1*|*slow*) set -- "$@" dummy_hcd.is_high_speed=0 ;; esac # the cable itself is as slow
     set -- "$@" usb-storage.quirks=1d6b:0104:i ;;
 esac
-"$w/virtual" "$w/Image" "$w/initramfs" "$disks" "${SECONDS_MOST:-420}" "$@" | tr -d '\r' | tee "$w/log"
+"$w/virtual" "$w/Image" "$w/initramfs" "$disks" "${SECONDS_MOST:-420}" "$@" | tr -du '\r' | tee "$w/log"
 [ ! -s "$w/shots" ] || [ -z "${SHOTS:-}" ] || { mkdir -p "$SHOTS"; tar xf "$w/shots" -C "$SHOTS"; }
 grep -q '^computer: PASS' "$w/log"
