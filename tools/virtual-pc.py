@@ -2,7 +2,7 @@
 # A whole computer on the cable of the virtual phone, see virtual.sh. It is a simulated one with a real
 # BIOS, and its USB device is the one that the phone's kernel makes: drive, keyboard and network card
 # in one. An old system on its disk starts when nobody presses a key.
-#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small] [desk] [hub] [pulled] [again]
+#   python3 virtual-pc.py old|new|secure [alone] [usb1|usb3|slow] [small] [desk] [hub] [pulled|late] [again]
 # "alone": the phone is only a drive until BytesOS runs, for a BIOS that takes nothing else
 # "usb3": its socket is the newer kind (xHCI), as in most computers since about 2012
 # "slow": the cable runs at the speed of USB 1.1, 12 Mbit/s. Many old BIOSes do that on every socket
@@ -12,7 +12,10 @@
 # "desk": a keyboard, a mouse and a stick that could start as well are in its USB sockets, beside the phone
 # "hub": the phone is in an old USB hub, as some keyboards and monitors have one. Only with "slow",
 #   because the simulated hub is no faster than that
-# "pulled": the cable comes out while it loads, and is back after some seconds. Then somebody starts it anew
+# "pulled": the cable comes out while it loads, and is back after some seconds. Then somebody starts it
+#   anew. With "usb3" it comes out when all is loaded, and what stands there then hears no keys
+# "late": it comes out when all is loaded, and nobody does anything but put it in again. Not with "old":
+#   its start program is not quite at the end by then, gives up, and the old system starts
 # "again": at the end the phone is plugged in once more, now that the disk has BytesOS as well
 import fcntl, glob, hashlib, os, random, re, socket, struct, subprocess, sys, threading, time
 kind = sys.argv[1]; d = "/pc/work"; os.makedirs(d, exist_ok=True); began = time.time(); fails = 0
@@ -83,7 +86,8 @@ def wait(what, most, every=0.5):
         if r: return r
         time.sleep(every)
     return None
-seen = lambda word: lambda: next((l for l in read("/tmp/seen").splitlines() if word in l), None)
+mark = 0                                           # what the page said before that does not count any more
+seen = lambda word: lambda: next((l for l in read("/tmp/seen")[mark:].splitlines() if word in l), None)
 eye = None
 def follow():
     global eye
@@ -127,21 +131,23 @@ elif kind == "old":
     h = wait(seen("does not hear my keyboard"), 8); ok(h and r == "AN OLD SYSTEM", "it takes only our drive and no key, and the phone says so after", (h or "?").split()[0], "s:", *heard())
     by_hand()                                      # so somebody does it at the keyboard of the computer
 else: by_phone()
-if "pulled" in sys.argv:
-    r = wait(seen("it loads: "), 100); time.sleep(3); size = len(read("/tmp/seen")); port = glob.glob("/sys/bus/usb/devices/*-0:1.0/*-port1/disable")[0]
+late = "late" in sys.argv
+if late or "pulled" in sys.argv:
+    r = wait(seen("all is loaded" if late or "usb3" in sys.argv else "it loads: "), 100); time.sleep(0.5 if late or "usb3" in sys.argv else 3); size = len(read("/tmp/seen")); port = glob.glob("/sys/bus/usb/devices/*-0:1.0/*-port1/disable")[0]
     state = lambda: " ".join(read(x) for x in glob.glob("/sys/class/udc/*/state") + glob.glob("/sys/class/udc/*/device/gadget.*/suspended"))
     says = lambda: (read("/tmp/seen")[size:].splitlines() or [page()])[-1][:330]
     def out(yes): open(port, "w").write("1" if yes else "0"); say("the cable is", "out" if yes else "back", "| the phone's port:", state())
     say("     the phone says:", page()[:120]); out(True)
-    for n in 2, 6, 26: time.sleep(n - (0, 2, 6)[(2, 6, 26).index(n)]); shot(f"out{n}"); say(f"     after {n} s, port {state()}:", says())
+    for n in (2, 6) if late else (2, 6, 26): time.sleep(n - (0, 2, 6)[(2, 6, 26).index(n)]); shot(f"out{n}"); say(f"     after {n} s, port {state()}:", says())
     say("     its screen:", " / ".join(x.strip() for x in screen().splitlines() if x.strip())[-300:])
     out(False); time.sleep(8); say("     port", state(), "| the phone says:", says()); shot("back")
     say("     its screen:", " / ".join(x.strip() for x in screen().splitlines() if x.strip())[-300:])
-    size = os.path.getsize(f"{d}/serial"); say("somebody starts it anew")
-    had = len(read("/tmp/seen")); tap("Once_more"); ok(wait(lambda: "I am pressing its key" in read("/tmp/seen")[had:], 5) or kind == "old", "the phone presses its key again")
-    if kind == "old": by_hand()
-    else: tell("system_reset"); by_phone(size)
-r = wait(seen("BytesOS runs there and wakes"), 1100 if "usb1" in sys.argv else 240 if "slow" in sys.argv else 150); ok(r, "the phone says:", r); ok(not os.path.exists("/tmp/keys.pid"), "and presses nothing any more"); shot("runs"); r or say(read("/tmp/seen")[-2500:])
+    if not late:
+        size = os.path.getsize(f"{d}/serial"); say("somebody starts it anew"); mark = len(read("/tmp/seen"))
+        tap("Once_more"); ok(wait(seen("I am pressing its key"), 5) or kind == "old", "the phone presses its key again")
+        if kind == "old": by_hand()
+        else: tell("system_reset"); by_phone(size)
+r = late or wait(seen("BytesOS runs there and wakes"), 1100 if "usb1" in sys.argv else 240 if "slow" in sys.argv else 150); ok(r, "the phone says:", r); ok(not os.path.exists("/tmp/keys.pid"), "and presses nothing any more"); shot("runs"); r or say(read("/tmp/seen")[-2500:])
 if alone: ok(wait(lambda: not os.path.exists("/tmp/plug-alone"), 60), "the phone is everything again, by itself")
 c = read("/tmp/plug-on"); say("     plug:", *read("/tmp/plug.log").splitlines())
 eye.kill(); eye.wait()
